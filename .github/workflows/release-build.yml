@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       signing_password:
-        description: "Keystore password (8+ chars, used only if STORE_PASSWORD secret is not set)"
-        required: false
+        description: "Keystore password (6+ chars, e.g. Global0303@26)"
+        required: true
         type: string
 
 jobs:
@@ -22,6 +22,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Accept Android SDK licenses & verify SDK
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "Using Android SDK at: $SDK_DIR"
+          if [ -n "$SDK_DIR" ]; then
+            mkdir -p "$SDK_DIR/licenses" 2>/dev/null || sudo mkdir -p "$SDK_DIR/licenses"
+            chmod -R a+rwX "$SDK_DIR/licenses" 2>/dev/null || sudo chmod -R a+rwX "$SDK_DIR/licenses" || true
+            printf "8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "$SDK_DIR/licenses/android-sdk-license"
+            printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
+            SDK_MGR=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "$SDK_MGR" ]; then
+              chmod +x "$SDK_MGR" 2>/dev/null || sudo chmod +x "$SDK_MGR" || true
+              (yes | "$SDK_MGR" --licenses >/dev/null 2>&1) || true
+            fi
+          fi
+
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -37,7 +53,7 @@ jobs:
           STORE_PASS="${SECRET_STORE_PASS:-$INPUT_PASS}"
           KEY_PASS="${SECRET_KEY_PASS:-$STORE_PASS}"
           if [ -z "$STORE_PASS" ] || [ ${#STORE_PASS} -lt 6 ]; then
-            echo "ERROR: Enter a 6+ character password in signing_password or set STORE_PASSWORD secret."
+            echo "ERROR: Enter a 6+ character password in signing_password (for example: Global0303@26)."
             exit 1
           fi
 
@@ -46,7 +62,7 @@ jobs:
 
           if [ -n "$SECRET_KEYSTORE_B64" ]; then
             echo "$SECRET_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
-            echo "MODE=existing_keystore" >> "$GITHUB_ENV"
+            echo "Using saved KEYSTORE_BASE64 secret."
           else
             keytool -genkeypair -noprompt \
               -keystore "$KEYSTORE_FILE" \
@@ -61,11 +77,11 @@ jobs:
 
             cp "$KEYSTORE_FILE" "${{ github.workspace }}/release-signing-output/my-upload-key.jks"
             base64 "$KEYSTORE_FILE" | tr -d '\n' > "${{ github.workspace }}/release-signing-output/KEYSTORE_BASE64.txt"
-            echo "MODE=new_keystore" >> "$GITHUB_ENV"
+            echo "Generated new upload keystore."
           fi
 
-          keytool -list -v -keystore "$KEYSTORE_FILE" -alias upload -storepass "$STORE_PASS" \
-            | grep -E "SHA1:|SHA256:" > "${{ github.workspace }}/release-signing-output/release-sha-fingerprints.txt"
+          (keytool -list -v -keystore "$KEYSTORE_FILE" -alias upload -storepass "$STORE_PASS" \
+            | grep -E "SHA1:|SHA256:" || true) > "${{ github.workspace }}/release-signing-output/release-sha-fingerprints.txt"
 
           if [ -f debug.keystore.base64 ]; then
             base64 --decode debug.keystore.base64 > debug.keystore
@@ -81,7 +97,8 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ env.RELEASE_STORE_PASS }}
           KEY_PASSWORD: ${{ env.RELEASE_KEY_PASS }}
-        run: gradle :app:assembleRelease :app:bundleRelease
+          GRADLE_OPTS: "-Xmx4096m -Dfile.encoding=UTF-8"
+        run: gradle :app:assembleRelease :app:bundleRelease -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" --no-daemon --stacktrace
 
       - name: Upload app-release.apk, app-release.aab & SHA fingerprints
         uses: actions/upload-artifact@v4
@@ -89,7 +106,7 @@ jobs:
           name: 03-global-asi-release-builds
           retention-days: 14
           path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
             release-signing-output/**
           if-no-files-found: error
