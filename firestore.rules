@@ -1,0 +1,302 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+             id.size() >= 1 &&
+             id.size() <= 128 &&
+             id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isVerifiedFounder() {
+      return isSignedIn() &&
+             request.auth.token.email == 'global03official@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isValidAdCategory(cat) {
+      return cat in ['SHOPPING_MALL', 'MEDICAL', 'CREATOR', 'BUSINESS_SHOP', 'APP_SOFTWARE'];
+    }
+
+    function isValidPaidPackage(pkg, amount) {
+      return (pkg == 'STARTER_24H' && amount == 99) ||
+             (pkg == 'CREATOR_7D' && amount == 499) ||
+             (pkg == 'ENTERPRISE_30D' && amount == 1999) ||
+             (pkg == 'FOUNDER_SHOWCASE' && amount == 0 && isVerifiedFounder());
+    }
+
+    function isValidAdStatus(status) {
+      return status in ['ACTIVE', 'PAUSED'];
+    }
+
+    function isValidSponsoredAd(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.advertiserName is string && data.advertiserName.size() >= 2 && data.advertiserName.size() <= 60 &&
+             data.category is string && isValidAdCategory(data.category) &&
+             data.headline is string && data.headline.size() >= 3 && data.headline.size() <= 80 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 200 &&
+             data.actionUrl is string && data.actionUrl.size() <= 300 &&
+             data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 24 &&
+             data.packageTier is string &&
+             data.amountPaidInr is int &&
+             data.playOrderId is string && data.playOrderId.size() >= 3 && data.playOrderId.size() <= 128 &&
+             data.status is string && isValidAdStatus(data.status) &&
+             data.clicks is int && data.clicks >= 0 &&
+             data.impressions is int && data.impressions >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidOwnerPayoutConfig(data) {
+      return data.upiId is string && data.upiId.size() >= 5 && data.upiId.size() <= 100 &&
+             data.upiId.matches('^[^@\\s]+@[^@\\s]+$') &&
+             data.payeeName is string && data.payeeName.size() >= 2 && data.payeeName.size() <= 60 &&
+             data.bankLabel is string && data.bankLabel.size() <= 80 &&
+             data.merchantCode is string && data.merchantCode.size() <= 12 &&
+             data.notePrefix is string && data.notePrefix.size() <= 40 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPaymentItemType(t) {
+      return t in ['VIP_PLAN', 'PRO_TOOL', 'SPONSORED_AD', 'DIRECT_DEPOSIT'];
+    }
+
+    function isValidVerificationStatus(s) {
+      return s in ['AUTO_VERIFIED', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'];
+    }
+
+    function isValidPaymentAmountForItem(itemType, itemKey, amount) {
+      return (
+        itemType == 'VIP_PLAN' && (
+          ((itemKey == 'CREATOR_PRO' || itemKey == 'creator_pro_monthly') && amount == 299) ||
+          ((itemKey == 'AGENT_PRO' || itemKey == 'agent_pro_monthly') && amount == 599) ||
+          ((itemKey == 'SOVEREIGN_VIP' || itemKey == 'sovereign_vip_monthly') && amount == 999) ||
+          ((itemKey == 'LIFETIME_VIP' || itemKey == 'lifetime_vip_unlock') && amount == 2499)
+        )
+      ) || (
+        itemType == 'PRO_TOOL' && (
+          (itemKey == 'TOOL_AI_VIDEO_IMAGE_GEN' && amount == 499) ||
+          (itemKey == 'TOOL_AI_GRAPHIC_DESIGN' && amount == 699)
+        )
+      ) || (
+        itemType == 'SPONSORED_AD' && (
+          (itemKey == 'STARTER_24H' && amount == 99) ||
+          (itemKey == 'CREATOR_7D' && amount == 499) ||
+          (itemKey == 'ENTERPRISE_30D' && amount == 1999)
+        )
+      ) || (
+        itemType == 'DIRECT_DEPOSIT' && amount >= 1 && amount <= 500000
+      );
+    }
+
+    function isValidPaymentProof(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 80 &&
+             data.itemType is string && isValidPaymentItemType(data.itemType) &&
+             data.itemKey is string && data.itemKey.size() >= 1 && data.itemKey.size() <= 64 &&
+             data.itemTitle is string && data.itemTitle.size() >= 2 && data.itemTitle.size() <= 80 &&
+             data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 500000 &&
+             isValidPaymentAmountForItem(data.itemType, data.itemKey, data.amountInr) &&
+             data.orderRef is string && data.orderRef.size() >= 6 && data.orderRef.size() <= 64 &&
+             data.ownerUpiId is string && data.ownerUpiId.size() >= 5 && data.ownerUpiId.size() <= 100 &&
+             data.ownerUpiId.matches('^[^@\\s]+@[^@\\s]+$') &&
+             data.paymentApp is string && data.paymentApp.size() >= 2 && data.paymentApp.size() <= 40 &&
+             data.upiTxnId is string && data.upiTxnId.size() <= 100 &&
+             data.utrNumber is string && data.utrNumber.size() <= 40 &&
+             data.screenshotBase64 is string && data.screenshotBase64.size() <= 320000 &&
+             data.proofNote is string && data.proofNote.size() <= 200 &&
+             data.verificationStatus is string && isValidVerificationStatus(data.verificationStatus) &&
+             data.reviewedByEmail is string && data.reviewedByEmail.size() <= 120 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /sponsored_ads/{adId} {
+      // Signed-in users can read ACTIVE ads or their own paused/active campaigns
+      allow get: if isSignedIn() &&
+                    isValidId(adId) &&
+                    (existing().status == 'ACTIVE' || existing().userId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+                     (existing().status == 'ACTIVE' || existing().userId == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(adId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'advertiserName', 'category', 'headline', 'description',
+                         'actionUrl', 'ctaLabel', 'packageTier', 'amountPaidInr',
+                         'playOrderId', 'status', 'clicks', 'impressions', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'advertiserName', 'category', 'headline', 'description',
+                         'actionUrl', 'ctaLabel', 'packageTier', 'amountPaidInr',
+                         'playOrderId', 'status', 'clicks', 'impressions', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().clicks == 0 &&
+                       incoming().impressions == 0 &&
+                       isValidSponsoredAd(incoming()) &&
+                       isValidPaidPackage(incoming().packageTier, incoming().amountPaidInr);
+
+      allow update: if isSignedIn() &&
+                       isValidId(adId) &&
+                       isValidSponsoredAd(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().packageTier == existing().packageTier &&
+                       incoming().amountPaidInr == existing().amountPaidInr &&
+                       incoming().playOrderId == existing().playOrderId && (
+                         // Action 1: Owner edits copy/CTA/status
+                         (
+                           existing().userId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'advertiserName', 'category', 'headline', 'description',
+                             'actionUrl', 'ctaLabel', 'status', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Viewer increments click counter by +1 on ACTIVE ad
+                         (
+                           existing().status == 'ACTIVE' &&
+                           incoming().clicks == existing().clicks + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'updatedAt'])
+                         ) ||
+                         // Action 3: Viewer increments impression counter by +1 on ACTIVE ad
+                         (
+                           existing().status == 'ACTIVE' &&
+                           incoming().impressions == existing().impressions + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['impressions', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(adId) &&
+                       existing().userId == request.auth.uid;
+    }
+
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'owner_payout';
+      allow list: if false;
+
+      allow create, update: if isVerifiedFounder() &&
+                               configId == 'owner_payout' &&
+                               incoming().keys().hasAll([
+                                 'upiId', 'payeeName', 'bankLabel', 'merchantCode',
+                                 'notePrefix', 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'upiId', 'payeeName', 'bankLabel', 'merchantCode',
+                                 'notePrefix', 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               incoming().updatedByUid == request.auth.uid &&
+                               isValidOwnerPayoutConfig(incoming());
+
+      allow delete: if false;
+    }
+
+    match /payment_proofs/{proofId} {
+      allow get: if isSignedIn() &&
+                    isValidId(proofId) &&
+                    (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow create: if isSignedIn() &&
+                       isValidId(proofId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'payerName', 'itemType', 'itemKey',
+                         'itemTitle', 'amountInr', 'orderRef', 'ownerUpiId', 'paymentApp',
+                         'upiTxnId', 'utrNumber', 'screenshotBase64', 'proofNote',
+                         'verificationStatus', 'reviewedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'payerName', 'itemType', 'itemKey',
+                         'itemTitle', 'amountInr', 'orderRef', 'ownerUpiId', 'paymentApp',
+                         'upiTxnId', 'utrNumber', 'screenshotBase64', 'proofNote',
+                         'verificationStatus', 'reviewedByEmail', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPaymentProof(incoming()) &&
+                       (
+                         (
+                           incoming().reviewedByEmail == '' &&
+                           incoming().verificationStatus == 'PENDING_REVIEW' &&
+                           (
+                             incoming().utrNumber.size() >= 8 ||
+                             incoming().screenshotBase64.size() >= 100 ||
+                             incoming().upiTxnId.size() >= 6
+                           )
+                         ) ||
+                         (
+                           incoming().reviewedByEmail == '' &&
+                           incoming().verificationStatus == 'AUTO_VERIFIED' &&
+                           incoming().upiTxnId.size() >= 8 &&
+                           !(incoming().upiTxnId == incoming().orderRef)
+                         ) ||
+                         (
+                           isVerifiedFounder() &&
+                           incoming().verificationStatus in ['AUTO_VERIFIED', 'PENDING_REVIEW', 'APPROVED']
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(proofId) &&
+                       isValidPaymentProof(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().amountInr == existing().amountInr &&
+                       incoming().orderRef == existing().orderRef &&
+                       incoming().ownerUpiId == existing().ownerUpiId &&
+                       incoming().itemType == existing().itemType &&
+                       incoming().itemKey == existing().itemKey && (
+                         // Action 1: Verified Founder approves or rejects proof
+                         (
+                           isVerifiedFounder() &&
+                           incoming().reviewedByEmail == 'global03official@gmail.com' &&
+                           incoming().verificationStatus in ['APPROVED', 'REJECTED', 'PENDING_REVIEW'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'verificationStatus', 'reviewedByEmail', 'proofNote', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 2: Paying user attaches/updates UTR or Screenshot while pending/rejected
+                         (
+                           existing().userId == request.auth.uid &&
+                           existing().verificationStatus in ['PENDING_REVIEW', 'REJECTED'] &&
+                           incoming().verificationStatus == 'PENDING_REVIEW' &&
+                           (incoming().utrNumber.size() >= 8 || incoming().screenshotBase64.size() >= 100) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'utrNumber', 'screenshotBase64', 'proofNote', 'paymentApp',
+                             'verificationStatus', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(proofId) &&
+                       (
+                         isVerifiedFounder() ||
+                         (existing().userId == request.auth.uid && existing().verificationStatus == 'PENDING_REVIEW')
+                       );
+    }
+  }
+}

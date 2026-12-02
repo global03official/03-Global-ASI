@@ -1,0 +1,6 @@
+{
+  "name": "03 Global ASI",
+  "description": "03 Global ASI - Sovereign super-intelligence platform featuring 47 world-class production factories, 134 Hub options, Gemini live human voice 03 AI, Photo & Video Studios, and Cloud AdExchange.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

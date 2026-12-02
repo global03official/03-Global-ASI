@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "SponsoredAd": {
+      "title": "SponsoredAd",
+      "description": "Paid sponsored advertisement running on the 03 Global ASI Master Suite slot.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authenticated advertiser who created the ad."
+        },
+        "advertiserName": {
+          "type": "string",
+          "description": "Display name of the business, mall, medical center, creator, shop, or app."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["SHOPPING_MALL", "MEDICAL", "CREATOR", "BUSINESS_SHOP", "APP_SOFTWARE"],
+          "description": "Business or creator category."
+        },
+        "headline": {
+          "type": "string",
+          "description": "Short promotional headline displayed in the Master Suite ad banner."
+        },
+        "description": {
+          "type": "string",
+          "description": "Ad body copy or offer details."
+        },
+        "actionUrl": {
+          "type": "string",
+          "description": "Destination link (Website, YouTube, Facebook, WhatsApp, Play Store)."
+        },
+        "ctaLabel": {
+          "type": "string",
+          "description": "Call-to-action button label."
+        },
+        "packageTier": {
+          "type": "string",
+          "enum": ["STARTER_24H", "CREATOR_7D", "ENTERPRISE_30D", "FOUNDER_SHOWCASE"],
+          "description": "Purchased ad duration package tier."
+        },
+        "amountPaidInr": {
+          "type": "integer",
+          "description": "Paid package amount in INR (99, 499, 1999, or 0 for verified founder showcase)."
+        },
+        "playOrderId": {
+          "type": "string",
+          "description": "Google Play Billing or Direct UPI order reference for verified ad payment."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "PAUSED"],
+          "description": "Delivery status of the ad campaign."
+        },
+        "clicks": {
+          "type": "integer",
+          "description": "Total user CTA clicks."
+        },
+        "impressions": {
+          "type": "integer",
+          "description": "Total Master Suite ad views."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on mutation."
+        }
+      },
+      "required": [
+        "userId",
+        "advertiserName",
+        "category",
+        "headline",
+        "description",
+        "actionUrl",
+        "ctaLabel",
+        "packageTier",
+        "amountPaidInr",
+        "playOrderId",
+        "status",
+        "clicks",
+        "impressions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OwnerPayoutConfig": {
+      "title": "OwnerPayoutConfig",
+      "description": "Direct bank/UPI payout destination configured exclusively by the verified Founder & CEO for 03 Global ASI.",
+      "type": "object",
+      "properties": {
+        "upiId": {
+          "type": "string",
+          "description": "Verified owner bank/merchant UPI VPA receiving all direct app payments."
+        },
+        "payeeName": {
+          "type": "string",
+          "description": "Registered account holder / merchant display name for UPI intent."
+        },
+        "bankLabel": {
+          "type": "string",
+          "description": "Optional bank/PSP label displayed alongside the payee details."
+        },
+        "merchantCode": {
+          "type": "string",
+          "description": "Optional 4-digit NPCI Merchant Category Code (MCC) if using a Business UPI ID."
+        },
+        "notePrefix": {
+          "type": "string",
+          "description": "Transaction note prefix passed in UPI intent links."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Founder UID who last updated the payout configuration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "upiId",
+        "payeeName",
+        "bankLabel",
+        "merchantCode",
+        "notePrefix",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "PaymentProof": {
+      "title": "PaymentProof",
+      "description": "Direct UPI payment verification record (automatic UPI callback or manual UTR / screenshot proof).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the authenticated user submitting the payment."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "Email address of the paying user."
+        },
+        "payerName": {
+          "type": "string",
+          "description": "Display name of the paying user."
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["VIP_PLAN", "SPONSORED_AD", "DIRECT_DEPOSIT"],
+          "description": "Product category unlocked by the payment."
+        },
+        "itemKey": {
+          "type": "string",
+          "description": "Identifier key for the tier, ad package, or deposit."
+        },
+        "itemTitle": {
+          "type": "string",
+          "description": "Human-readable title of the purchased plan, ad slot, or deposit."
+        },
+        "amountInr": {
+          "type": "integer",
+          "description": "Payment amount in INR."
+        },
+        "orderRef": {
+          "type": "string",
+          "description": "Unique ASI03 transaction reference passed in UPI tr parameter."
+        },
+        "ownerUpiId": {
+          "type": "string",
+          "description": "Owner UPI VPA targeted for this payment."
+        },
+        "paymentApp": {
+          "type": "string",
+          "description": "UPI app selected by user (PhonePe, Google Pay, Paytm, BHIM, etc.)."
+        },
+        "upiTxnId": {
+          "type": "string",
+          "description": "NPCI transaction ID / approval ref returned automatically by UPI app."
+        },
+        "utrNumber": {
+          "type": "string",
+          "description": "12-digit UTR / UPI reference number submitted as fallback proof."
+        },
+        "screenshotBase64": {
+          "type": "string",
+          "description": "Compressed JPEG thumbnail Base64 string of payment screenshot proof."
+        },
+        "proofNote": {
+          "type": "string",
+          "description": "Optional note from payer or review feedback from Founder."
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["AUTO_VERIFIED", "PENDING_REVIEW", "APPROVED", "REJECTED"],
+          "description": "Current verification outcome of the payment."
+        },
+        "reviewedByEmail": {
+          "type": "string",
+          "description": "Founder email recorded when approving or rejecting manual proof."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on update."
+        }
+      },
+      "required": [
+        "userId",
+        "userEmail",
+        "payerName",
+        "itemType",
+        "itemKey",
+        "itemTitle",
+        "amountInr",
+        "orderRef",
+        "ownerUpiId",
+        "paymentApp",
+        "upiTxnId",
+        "utrNumber",
+        "screenshotBase64",
+        "proofNote",
+        "verificationStatus",
+        "reviewedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/sponsored_ads/{adId}": {
+      "schema": {
+        "$ref": "#/entities/SponsoredAd"
+      },
+      "description": "Global sponsored advertisements displayed in the 03 Global ASI Master Suite."
+    },
+    "/app_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/OwnerPayoutConfig"
+      },
+      "description": "Owner payout destination configuration stored at /app_config/owner_payout."
+    },
+    "/payment_proofs/{proofId}": {
+      "schema": {
+        "$ref": "#/entities/PaymentProof"
+      },
+      "description": "User direct UPI transactions and UTR / screenshot payment verification proofs."
+    }
+  }
+}

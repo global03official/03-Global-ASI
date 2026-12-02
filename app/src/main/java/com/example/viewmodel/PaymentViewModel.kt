@@ -1,0 +1,314 @@
+package com.example.viewmodel
+
+import android.content.Context
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AdPackageTier
+import com.example.data.DirectPayoutRepository
+import com.example.data.OwnerPayoutConfig
+import com.example.data.PaymentItemType
+import com.example.data.PaymentProof
+import com.example.data.PaymentVerificationStatus
+import com.example.data.SponsoredAdRepository
+import com.example.data.SubscriptionEntitlementEvaluator
+import com.example.data.SubscriptionEntitlementSnapshot
+import com.example.data.SubscriptionTier
+import com.example.util.MonotonicTimeGuard
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+class PaymentViewModel(
+    private val repository: DirectPayoutRepository?,
+    val currentUserId: String?,
+    val userEmail: String?,
+    val isEmailVerified: Boolean,
+    private val appContext: Context? = null
+) : ViewModel() {
+
+    private val _clockMillis = MutableStateFlow(
+        MonotonicTimeGuard.getEffectiveNowMillis(appContext)
+    )
+
+    init {
+        viewModelScope.launch {
+            while (isActive) {
+                delay(CLOCK_TICK_MILLIS)
+                _clockMillis.value = MonotonicTimeGuard.getEffectiveNowMillis(
+                    context = appContext,
+                    knownServerTimestampsMillis = extractServerTimestamps(myPaymentProofs.value)
+                )
+            }
+        }
+    }
+
+    fun refreshSubscriptionValidity() {
+        _clockMillis.value = MonotonicTimeGuard.getEffectiveNowMillis(
+            context = appContext,
+            knownServerTimestampsMillis = extractServerTimestamps(myPaymentProofs.value)
+        )
+    }
+
+    private fun extractServerTimestamps(proofs: List<PaymentProof>): List<Long> =
+        proofs.flatMap { p ->
+            listOfNotNull(p.createdAt?.toDate()?.time, p.updatedAt?.toDate()?.time)
+        }
+
+    val isSignedIn: Boolean
+        get() = repository != null && !currentUserId.isNullOrBlank()
+
+    val isVerifiedFounder: Boolean
+        get() = isSignedIn &&
+            isEmailVerified &&
+            userEmail.equals(SponsoredAdRepository.FOUNDER_EMAIL, ignoreCase = true)
+
+    val ownerPayoutConfig: StateFlow<OwnerPayoutConfig> = if (repository != null) {
+        repository.observeOwnerPayoutConfig()
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing owner payout config", firestoreError ?: error)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = repository.getCachedOwnerPayoutConfig()
+            )
+    } else {
+        MutableStateFlow(OwnerPayoutConfig()).asStateFlow()
+    }
+
+    val myPaymentProofs: StateFlow<List<PaymentProof>> = if (repository != null && !currentUserId.isNullOrBlank()) {
+        repository.observeMyPaymentProofs(currentUserId)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing my payment proofs", firestoreError ?: error)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+    } else {
+        MutableStateFlow<List<PaymentProof>>(emptyList()).asStateFlow()
+    }
+
+    val founderAllProofs: StateFlow<List<PaymentProof>> = if (repository != null && isVerifiedFounder) {
+        repository.observeAllPaymentProofsForFounder()
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing all payment proofs for CEO", firestoreError ?: error)
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+                initialValue = emptyList()
+            )
+    } else {
+        MutableStateFlow<List<PaymentProof>>(emptyList()).asStateFlow()
+    }
+
+    val entitlementSnapshot: StateFlow<SubscriptionEntitlementSnapshot> = combine(
+        myPaymentProofs,
+        _clockMillis
+    ) { proofs, nowMillis ->
+        val safeNowMillis = MonotonicTimeGuard.getEffectiveNowMillis(
+            context = appContext,
+            knownServerTimestampsMillis = extractServerTimestamps(proofs),
+            wallNowMillis = nowMillis
+        )
+        SubscriptionEntitlementEvaluator.evaluate(proofs, safeNowMillis)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = SubscriptionEntitlementSnapshot()
+    )
+
+    val highestVerifiedVipTier: StateFlow<SubscriptionTier> = entitlementSnapshot
+        .map { it.activeVipTier }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = SubscriptionTier.FREE
+        )
+
+    val activeVipDaysRemaining: StateFlow<Int?> = entitlementSnapshot
+        .map { it.activeVipDaysRemaining }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = null
+        )
+
+    val hasExpiredPaidPlan: StateFlow<Boolean> = entitlementSnapshot
+        .map { it.hasExpiredPaidPlan }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = false
+        )
+
+    val unlockedProToolKeys: StateFlow<Set<String>> = entitlementSnapshot
+        .map { it.unlockedProToolKeys }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = emptySet()
+        )
+
+    private val _showOwnerPayoutHubDialog = MutableStateFlow(false)
+    val showOwnerPayoutHubDialog: StateFlow<Boolean> = _showOwnerPayoutHubDialog.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _actionMessage = MutableStateFlow<String?>(null)
+    val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    fun openOwnerPayoutHub() {
+        _showOwnerPayoutHubDialog.value = true
+    }
+
+    fun closeOwnerPayoutHub() {
+        _showOwnerPayoutHubDialog.value = false
+    }
+
+    fun clearActionMessage() {
+        _actionMessage.value = null
+    }
+
+    fun saveOwnerUpiSettings(
+        upiId: String,
+        payeeName: String,
+        bankLabel: String,
+        merchantCode: String,
+        notePrefix: String,
+        onSaved: () -> Unit = {}
+    ) {
+        val repo = repository ?: return
+        if (!isVerifiedFounder) {
+            _actionMessage.value = "Only Founder (${SponsoredAdRepository.FOUNDER_EMAIL}) can update payout bank UPI."
+            return
+        }
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repo.saveOwnerPayoutConfig(upiId, payeeName, bankLabel, merchantCode, notePrefix)
+            _isBusy.value = false
+            result.onSuccess {
+                _actionMessage.value = "Owner UPI '${it.upiId}' saved! All user payments now go straight to your account."
+                onSaved()
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Could not save Owner UPI settings."
+            }
+        }
+    }
+
+    fun submitDirectUpiProof(
+        itemType: PaymentItemType,
+        itemKey: String,
+        itemTitle: String,
+        amountInr: Int,
+        orderRef: String,
+        ownerUpiId: String,
+        paymentApp: String,
+        upiTxnId: String,
+        utrNumber: String,
+        screenshotBase64: String,
+        proofNote: String,
+        autoVerified: Boolean,
+        onSubmitted: (proofId: String, unlockedImmediately: Boolean) -> Unit = { _, _ -> }
+    ) {
+        val repo = repository
+        if (repo == null || !isSignedIn) {
+            _actionMessage.value = "Please sign in with Google first so your payment proof links securely to your account."
+            return
+        }
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repo.submitPaymentProof(
+                itemType = itemType,
+                itemKey = itemKey,
+                itemTitle = itemTitle,
+                amountInr = amountInr,
+                orderRef = orderRef,
+                ownerUpiId = ownerUpiId,
+                paymentApp = paymentApp,
+                upiTxnId = upiTxnId,
+                utrNumber = utrNumber,
+                screenshotBase64 = screenshotBase64,
+                proofNote = proofNote,
+                autoVerified = autoVerified
+            )
+            _isBusy.value = false
+            result.onSuccess { res ->
+                val msg = if (res.unlockedImmediately) {
+                    "Payment Successful! Verified via UPI app & plan is now ACTIVE ON."
+                } else {
+                    "UTR / Proof submitted for Founder verification! Your plan unlocks as soon as approved."
+                }
+                _actionMessage.value = msg
+                onSubmitted(res.proofId, res.unlockedImmediately)
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Failed to record payment proof."
+            }
+        }
+    }
+
+    fun reviewProofAsFounder(
+        proofId: String,
+        approve: Boolean,
+        note: String
+    ) {
+        val repo = repository ?: return
+        if (!isVerifiedFounder || _isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val status = if (approve) PaymentVerificationStatus.APPROVED else PaymentVerificationStatus.REJECTED
+            val finalNote = note.trim().ifBlank {
+                if (approve) "Verified in Owner bank statement & approved." else "Transaction not found in statement. Please re-check UTR."
+            }
+            val result = repo.reviewPaymentProof(proofId, status, finalNote)
+            _isBusy.value = false
+            result.onSuccess {
+                _actionMessage.value = if (approve) "Payment Approved! User entitlement unlocked." else "Payment marked Rejected."
+            }.onFailure { err ->
+                _actionMessage.value = err.message ?: "Failed to update payment status."
+            }
+        }
+    }
+
+    fun findApprovedProofForAdPackage(pkg: AdPackageTier): PaymentProof? {
+        return myPaymentProofs.value.firstOrNull { proof ->
+            proof.itemTypeEnum == PaymentItemType.SPONSORED_AD &&
+                proof.statusEnum.isUnlocked &&
+                proof.itemKey == pkg.wireValue
+        }
+    }
+
+    private companion object {
+        const val TAG = "PaymentViewModel"
+        const val STOP_TIMEOUT_MILLIS = 5000L
+        const val CLOCK_TICK_MILLIS = 60_000L
+    }
+}
