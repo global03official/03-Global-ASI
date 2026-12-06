@@ -33,9 +33,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Workspaces,
             badge = "AUTONOMOUS ⚡",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.OMNI_WORK_AGENT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.OMNI_WORK_AGENT,
+                    "Create a complete end-to-end execution plan and ready-to-use deliverable for:"
+                )
                 Toast.makeText(ctx, "03 Work Executive Agent Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -47,9 +48,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Code,
             badge = "FULL CODE",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.SOFTWARE_ARCHITECT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.SOFTWARE_ARCHITECT,
+                    "Design and generate clean production Kotlin/Backend source code with error handling for:"
+                )
                 Toast.makeText(ctx, "Code Architect Agent Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -61,9 +63,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Description,
             badge = "DEEP DOCS",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.DOCUMENT_SYNTHESIZER)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.DOCUMENT_SYNTHESIZER,
+                    "Synthesize a structured Markdown executive research report covering key findings and action items on:"
+                )
                 Toast.makeText(ctx, "Document Synthesizer Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -75,9 +78,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Shield,
             badge = "LEGAL REDLINE",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.LEGAL_AUDITOR)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.LEGAL_AUDITOR,
+                    "Audit contract terms for liability risks, IP ownership gaps, and draft protective redline clauses for:"
+                )
                 Toast.makeText(ctx, "Legal Auditor Agent Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -89,9 +93,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.AutoAwesome,
             badge = "FINANCE CSV",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.FINANCIAL_ARCHITECT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.FINANCIAL_ARCHITECT,
+                    "Build a 12-month unit-economics, revenue forecast, and expense breakdown CSV model for:"
+                )
                 Toast.makeText(ctx, "Financial Architect Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -103,9 +108,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Security,
             badge = "ZERO-DAY",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.SOFTWARE_ARCHITECT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.SOFTWARE_ARCHITECT,
+                    "Perform an OWASP Mobile/API security threat model, vulnerability checklist, and hardening code patch for:"
+                )
                 Toast.makeText(ctx, "Cybersecurity Agent Activated", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -117,9 +123,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Public,
             badge = "40+ LANGUAGES",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.DOCUMENT_SYNTHESIZER)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.DOCUMENT_SYNTHESIZER,
+                    "Translate and culturally adapt the following technical/business text into English, Hindi, and Bengali:"
+                )
                 Toast.makeText(ctx, "Polyglot Translation Agent Active", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -131,9 +138,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.Hub,
             badge = "DATA PIPELINE",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.SOFTWARE_ARCHITECT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.SOFTWARE_ARCHITECT,
+                    "Write a clean Python ETL cleaning script, schema validation, and statistical summary pipeline for:"
+                )
                 Toast.makeText(ctx, "Data Science Agent Activated", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -145,9 +153,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.AutoAwesome,
             badge = "MATERIAL 3",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.SOFTWARE_ARCHITECT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.SOFTWARE_ARCHITECT,
+                    "Design a Material 3 Jetpack Compose UI component hierarchy, color token spec, and composable code for:"
+                )
                 Toast.makeText(ctx, "Design Systems Agent Active", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -159,9 +168,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.CloudQueue,
             badge = "TERRAFORM",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.SOFTWARE_ARCHITECT)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.SOFTWARE_ARCHITECT,
+                    "Generate a production Dockerfile, GitHub Actions CI/CD workflow YAML, and deployment runbook for:"
+                )
                 Toast.makeText(ctx, "DevOps Cloud Agent Ready", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -173,10 +183,11 @@ object HubOptionsCatalog {
             icon = Icons.Default.Description,
             badge = "PATENT DRAFT",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.LEGAL_AUDITOR)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
-                Toast.makeText(ctx, "Patent Agent Prosecuting Claims", Toast.LENGTH_SHORT).show()
+                vm.launchAgentWithPreset(
+                    AgentRole.LEGAL_AUDITOR,
+                    "Draft provisional patent abstract, system claims, and technical embodiments for the invention:"
+                )
+                Toast.makeText(ctx, "Patent Agent Drafting Claims", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -187,9 +198,10 @@ object HubOptionsCatalog {
             icon = Icons.Default.HealthAndSafety,
             badge = "CLINICAL AI",
             onLaunch = { vm, ctx ->
-                vm.selectAgentRole(AgentRole.DOCUMENT_SYNTHESIZER)
-                vm.toggleAgentMode(true)
-                vm.setTab(NavigationTab.AI_AGENT)
+                vm.launchAgentWithPreset(
+                    AgentRole.DOCUMENT_SYNTHESIZER,
+                    "Summarize peer-reviewed biomedical research mechanisms and clinical considerations (informational only) for:"
+                )
                 Toast.makeText(ctx, "Biomedical Literature Agent Active", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -629,7 +641,7 @@ object HubOptionsCatalog {
             id = "opt_asi_matrix",
             title = "Live Supremacy Benchmark Matrix",
             category = "Super Intelligence",
-            description = "Real-time telemetry benchmarking 03 ASI vs GPT-4o and Gemini 1.5 across speed, reasoning, and context.",
+            description = "Live Firebase AI latency benchmarking, BB84 cryptographic key generation, and architecture readiness suite.",
             icon = Icons.Default.Hub,
             badge = "LIVE MATRIX",
             onLaunch = { vm, ctx ->
@@ -641,12 +653,12 @@ object HubOptionsCatalog {
             id = "opt_100_swarm",
             title = "100 Recursive Autonomous Swarm",
             category = "Super Intelligence",
-            description = "100 concurrent sub-agents breaking complex problems into parallel logical proofs and automated self-healing.",
+            description = "Coordinated sub-agents decomposing complex directives into parallel logical steps and deliverables.",
             icon = Icons.Default.DeviceHub,
-            badge = "100 AGENTS",
+            badge = "SWARM WORKBENCH",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.ASI_MATRIX)
-                Toast.makeText(ctx, "100-Agent Swarm Engaged", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("swarm_agent_factory")
+                Toast.makeText(ctx, "Autonomous Swarm Workbench Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -665,7 +677,7 @@ object HubOptionsCatalog {
             id = "opt_voice_ai",
             title = "03 Voice AI Real-Time Assistant",
             category = "Super Intelligence",
-            description = "Bi-directional conversational voice engine with multi-sine wave audio visualizer and sub-50ms TTS.",
+            description = "Bi-directional conversational voice engine powered by Gemini Live & natural multilingual TTS.",
             icon = Icons.Default.Mic,
             badge = "VOICE ENGINE",
             onLaunch = { vm, ctx ->
@@ -677,24 +689,24 @@ object HubOptionsCatalog {
             id = "opt_chronos",
             title = "03 Chronos Timeline Simulator",
             category = "Super Intelligence",
-            description = "Predictive chronological branching engine simulating second and third order geopolitical & market outcomes.",
+            description = "Predictive scenario-branching workbench modeling second and third order strategic & market outcomes.",
             icon = Icons.Default.Timeline,
-            badge = "12 TIMELINES",
+            badge = "SCENARIOS",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.ASI_MATRIX)
-                Toast.makeText(ctx, "Chronos Branching Simulator Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("chronos_timeline")
+                Toast.makeText(ctx, "Chronos Timeline Simulator Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_persona_twin",
             title = "03 PersonaTwin Digital Clone",
             category = "Super Intelligence",
-            description = "Constructs high-fidelity personal cognitive clones with customized episodic memory graphs and tone emulation.",
+            description = "Constructs personal executive cognitive clones with customized tone and decision-drafting workflows.",
             icon = Icons.Default.AccountCircle,
-            badge = "10 CLONES",
+            badge = "DIGITAL TWIN",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.ASI_BOT)
-                Toast.makeText(ctx, "PersonaTwin Digital Clone Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("personatwin_clone")
+                Toast.makeText(ctx, "PersonaTwin Workbench Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -703,209 +715,213 @@ object HubOptionsCatalog {
             category = "Super Intelligence",
             description = "Generates complete production-ready services, database schemas, and unit test suites.",
             icon = Icons.Default.Code,
-            badge = "24 PIPELINES",
+            badge = "CODE PIPELINE",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.AI_AGENT)
-                Toast.makeText(ctx, "AutoCoder Generator Ready", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("autocoder_saas")
+                Toast.makeText(ctx, "AutoCoder SaaS Workbench Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_truthlens",
-            title = "03 TruthLens Deception Scanner",
+            title = "03 TruthLens Vision & Audit Scanner",
             category = "Super Intelligence",
-            description = "Cross-examines factual veracity, detects rhetorical deception, and isolates structural contradictions.",
+            description = "Inspects camera or gallery images with Gemini Multimodal Vision for OCR, tech specs, and anomaly checks.",
             icon = Icons.Default.Visibility,
-            badge = "99.8% VERACITY",
+            badge = "VISION AUDIT",
             onLaunch = { vm, ctx ->
                 vm.toggleNeuralVisionDialog(true)
-                Toast.makeText(ctx, "TruthLens Deception Scanner Online", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "TruthLens Neural Vision Online", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_patent_lab",
             title = "03 Patent Inventor Lab",
             category = "Super Intelligence",
-            description = "Synthesizes deep technical claims, drafts comprehensive patent specifications, and identifies competitive white-space.",
+            description = "Synthesizes deep technical claims, drafts patent specifications, and maps prior-art white space.",
             icon = Icons.Default.Description,
-            badge = "20 PATENTS",
+            badge = "PATENT LAB",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.AI_AGENT)
-                Toast.makeText(ctx, "Patent Lab Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("patent_lab")
+                Toast.makeText(ctx, "Patent Inventor Lab Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_speech_coach",
             title = "03 CharismaMatrix Speech Coach",
             category = "Super Intelligence",
-            description = "Analyzes executive speeches, optimizes pause pacing, measures emotional resonance, and refines storytelling.",
+            description = "Analyzes executive speeches, optimizes pacing, and sharpens persuasive storytelling.",
             icon = Icons.Default.RecordVoiceOver,
             badge = "SPEECH PRO",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.VOICE_03_AI)
-                Toast.makeText(ctx, "Charisma Speech Coach Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("charisma_coach")
+                Toast.makeText(ctx, "Charisma Speech Coach Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_quantum_sim",
             title = "03 Quantum Circuit Simulator",
             category = "Super Intelligence",
-            description = "Simulates qubits, Hadamard gates, Shor's factoring, and quantum error mitigation on silicon.",
+            description = "Models quantum logic gates, Bell entanglement, and error-mitigation algorithms via AI simulation.",
             icon = Icons.Default.Hub,
-            badge = "QUBITS ACTIVE",
+            badge = "QUBIT LAB",
             onLaunch = { vm, ctx ->
-                vm.toggleSupremacyMatrixDialog(true)
-                Toast.makeText(ctx, "Quantum Circuit Simulator Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("quantum_intelligence")
+                Toast.makeText(ctx, "Quantum Intelligence Workbench Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_robotics_slam",
             title = "03 Autonomous Robotics & SLAM",
             category = "Super Intelligence",
-            description = "LiDAR point-cloud mapping, 6-DOF robotic arm trajectory calculation, and collision-free path planning.",
+            description = "LiDAR point-cloud mapping, 6-DOF robotic arm kinematics, and collision-free path planning.",
             icon = Icons.Default.SmartToy,
             badge = "SLAM LiDAR",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.FACTORIES)
-                Toast.makeText(ctx, "Robotics SLAM Engine Online", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("autonomous_robotics")
+                Toast.makeText(ctx, "Robotics SLAM Workbench Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_bio_crispr",
             title = "03 CRISPR & Genome Simulator",
             category = "Super Intelligence",
-            description = "Simulates genetic edits, predicts 3D protein folding, and isolates metabolic longevity pathways.",
+            description = "Models genetic pathways, protein folding concepts, and metabolic longevity literature.",
             icon = Icons.Default.Biotech,
             badge = "GENOME AI",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.ASI_BOT)
-                Toast.makeText(ctx, "Bio-Genome Simulator Online", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("bio_neural_genome")
+                Toast.makeText(ctx, "Bio-Neural Genome Workbench Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_fusion_reactor",
-            title = "03 Tokamak Fusion Energy Modeler",
+            title = "03 Climate & Energy Grid Modeler",
             category = "Super Intelligence",
-            description = "Magnetic plasma equilibrium modeling, thermal confinement optimization, and 100MW clean energy grid simulation.",
+            description = "Clean-energy load balancing, atmospheric modeling, and fusion research scenario briefs.",
             icon = Icons.Default.Bolt,
-            badge = "FUSION 100MW",
+            badge = "CLEAN ENERGY",
             onLaunch = { vm, ctx ->
-                vm.toggleGlobeDialog(true)
-                Toast.makeText(ctx, "Fusion Reactor Grid Modeler Online", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("climate_geoengineering_radar")
+                Toast.makeText(ctx, "Climate & Energy Grid Modeler Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_microchip",
             title = "03 1nm Microchip & VLSI Architect",
             category = "Super Intelligence",
-            description = "Automated VHDL/Verilog synthesis for next-gen RISC-V neural accelerators and low-power interconnects.",
+            description = "Automated VHDL/Verilog module planning for RISC-V accelerators and low-power interconnects.",
             icon = Icons.Default.Memory,
             badge = "1nm VLSI",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.AI_AGENT)
-                Toast.makeText(ctx, "1nm Microchip Architect Active", Toast.LENGTH_SHORT).show()
+                vm.launchAgentWithPreset(
+                    AgentRole.SOFTWARE_ARCHITECT,
+                    "Design a clean synthesizable Verilog / SystemVerilog module and testbench for:"
+                )
+                Toast.makeText(ctx, "VLSI Hardware Architect Ready", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_drone_fleet",
             title = "03 Smart City & Drone Fleet Command",
             category = "Super Intelligence",
-            description = "Centralized IoT urban traffic synchronization, automated delivery drone dispatch, and smart grid balancing.",
+            description = "Geospatial route coordination, telemetry modeling, and smart-grid traffic optimization.",
             icon = Icons.Default.FlightTakeoff,
             badge = "FLEET COMMAND",
             onLaunch = { vm, ctx ->
                 vm.toggleSatelliteDialog(true)
-                Toast.makeText(ctx, "Drone Fleet Command Connected", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Geospatial & Fleet Telemetry Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_radiology_ai",
-            title = "03 Clinical Radiology & MRI Scanner",
+            title = "03 Clinical Research & Health Brief",
             category = "Super Intelligence",
-            description = "Multi-modal diagnostic AI detecting anomalies in high-resolution MRI, CT scans, and X-ray radiographs.",
+            description = "Informational wellness metrics, clinical terminology decoding, and research synthesis.",
             icon = Icons.Default.MedicalServices,
-            badge = "99.4% ACCURACY",
+            badge = "WELLNESS BRIEF",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.ASI_BOT)
-                Toast.makeText(ctx, "Radiology Diagnostic Scanner Online", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("health_wellness_lab")
+                Toast.makeText(ctx, "Health & Wellness Lab Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_space_mining",
             title = "03 Asteroid & Deep Space Mining",
             category = "Super Intelligence",
-            description = "Spectroscopic mineral assay for near-Earth asteroids and orbital trajectory mechanics valuation.",
+            description = "Spectral mineral assay briefs and orbital delta-v mechanics calculations.",
             icon = Icons.Default.Explore,
             badge = "ORBITAL ASSAY",
             onLaunch = { vm, ctx ->
-                vm.toggleGlobeDialog(true)
-                Toast.makeText(ctx, "Asteroid Mining Matrix Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("asteroid_mining_recon")
+                Toast.makeText(ctx, "Asteroid Mining Workbench Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_legal_treaty",
-            title = "03 Sovereign Constitutional Treaty Architect",
+            title = "03 Sovereign Legal & Deal Arbiter",
             category = "Super Intelligence",
-            description = "Constitutional jurisprudence, multilateral treaty drafting, and dispute litigation simulation.",
+            description = "Contract risk review, M&A clause analysis, and legal brief drafting workbench.",
             icon = Icons.Default.Gavel,
-            badge = "TREATY PRO",
+            badge = "LEGAL ARBITER",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.AI_AGENT)
-                Toast.makeText(ctx, "Treaty Architect Engaged", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("supreme_legal_arbiter")
+                Toast.makeText(ctx, "Legal Arbiter Workbench Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_market_matrix",
-            title = "03 Sovereign Financial Macro Matrix",
+            title = "03 Sovereign Financial Macro Terminal",
             category = "Super Intelligence",
-            description = "Global macroeconomic causal graphs, Black-Scholes volatility calculations, and liquidity stress tests.",
+            description = "Live BTC/ETH/SOL/XRP & USD/INR FX market feed with arbitrage spread calculator and AI brief.",
             icon = Icons.Default.AttachMoney,
-            badge = "MACRO MATRIX",
+            badge = "LIVE MARKET",
             onLaunch = { vm, ctx ->
-                vm.toggleTelemetryDialog(true)
-                Toast.makeText(ctx, "Financial Macro Matrix Active", Toast.LENGTH_SHORT).show()
+                vm.toggleLiveMarketTerminalDialog(true)
+                Toast.makeText(ctx, "Live Market Terminal Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_crypto_arbitrage",
-            title = "03 Quantum Cross-Chain Arbitrage",
+            title = "03 Live Crypto & FX Spread Calculator",
             category = "Super Intelligence",
-            description = "Identifies cross-exchange crypto price spreads and verifies smart contract slippage proofs.",
+            description = "Live CoinGecko & FX spot prices paired with cross-exchange spread & fee arbitrage calculator.",
             icon = Icons.Default.CurrencyBitcoin,
             badge = "ARBITRAGE",
             onLaunch = { vm, ctx ->
-                vm.toggleTelemetryDialog(true)
-                Toast.makeText(ctx, "Quantum Arbitrage Engine Active", Toast.LENGTH_SHORT).show()
+                vm.toggleLiveMarketTerminalDialog(true)
+                Toast.makeText(ctx, "Live Crypto & FX Arbitrage Terminal Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_self_healing",
-            title = "03 Self-Healing Autonomous Engine",
+            title = "03 Live Device Diagnostics & Cache Cleaner",
             category = "Super Intelligence",
-            description = "Continuous automated runtime health auditing, error recovery, and memory cleanup.",
+            description = "Inspects live device RAM, CPU cores, storage, battery, and clears reclaimable app temp cache.",
             icon = Icons.Default.Build,
-            badge = "100% HEALTH",
+            badge = "LIVE AUDIT",
             onLaunch = { vm, ctx ->
                 vm.runSovereignSelfHealing()
-                Toast.makeText(ctx, "Self-Healing Audit Executed: 100% Optimal", Toast.LENGTH_SHORT).show()
+                vm.toggleTelemetryDialog(true)
+                Toast.makeText(ctx, "Live System Diagnostics Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_zero_day",
-            title = "03 Zero-Day Bug Bounty Hunter",
+            title = "03 Zero-Day Security & Threat Lab",
             category = "Super Intelligence",
-            description = "Fuzzes native Android C++ binaries and Java bytecode to patch security vulnerabilities.",
+            description = "Audits Android/API vulnerabilities, CVE mitigations, and security architecture.",
             icon = Icons.Default.BugReport,
-            badge = "ZERO LEAKS",
+            badge = "CYBER DEFENSE",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.FACTORIES)
-                Toast.makeText(ctx, "Zero-Day Hunter Active: 0 Leaks Found", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("cyber_warfare")
+                Toast.makeText(ctx, "Cyber Defense Workbench Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_quick_orb",
             title = "Omniscient Floating Quick Orb",
             category = "Super Intelligence",
-            description = "Persistent floating shortcut providing one-tap access to voice AI, camera scanner, and CEO vault.",
+            description = "Persistent floating shortcut providing one-tap access to voice AI, camera scanner, and vault.",
             icon = Icons.Default.Lens,
             badge = "ALWAYS ON",
             onLaunch = { vm, ctx ->
@@ -917,11 +933,14 @@ object HubOptionsCatalog {
             id = "opt_first_principles",
             title = "03 First-Principles Reasoner",
             category = "Super Intelligence",
-            description = "Deconstructs problems down to fundamental physical axioms to derive novel 10x engineering solutions.",
+            description = "Deconstructs complex problems down to fundamental axioms to derive rigorous engineering solutions.",
             icon = Icons.Default.Psychology,
             badge = "AXIOM PROOF",
             onLaunch = { vm, ctx ->
-                vm.setTab(NavigationTab.ASI_BOT)
+                vm.launchBotWithPreset(
+                    "Break down and solve this problem strictly from first principles (axioms -> constraints -> architecture): ",
+                    autoSend = false
+                )
                 Toast.makeText(ctx, "First-Principles Reasoner Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
@@ -1089,72 +1108,76 @@ object HubOptionsCatalog {
             id = "opt_ndvi_crops",
             title = "NDVI Multi-Spectrum Crop Health",
             category = "Planetary & Quantum",
-            description = "Computes normalized difference vegetation index from orbit to forecast agricultural harvest yields.",
+            description = "Crop NPK & agronomy advisory paired with vegetation-health telemetry concepts.",
             icon = Icons.Default.Grass,
-            badge = "NDVI 0.82",
+            badge = "CROP AI",
             onLaunch = { vm, ctx ->
-                vm.toggleSatelliteDialog(true)
-                Toast.makeText(ctx, "NDVI Crop Health Telemetry Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("bharat_agri_kisan")
+                Toast.makeText(ctx, "Agri & Crop Health Workbench Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_maritime_sentinel",
             title = "Maritime Sentinel & AIS Radar",
             category = "Planetary & Quantum",
-            description = "Synthetic aperture radar (SAR) tracking cargo supertankers and international shipping channels.",
+            description = "Geospatial defense & maritime corridor surveillance simulation workbench.",
             icon = Icons.Default.DirectionsBoat,
-            badge = "SAR RADAR",
+            badge = "MARITIME AI",
             onLaunch = { vm, ctx ->
-                vm.toggleSatelliteDialog(true)
-                Toast.makeText(ctx, "Maritime Sentinel Radar Online", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("gods_eye_threat_matrix")
+                Toast.makeText(ctx, "Threat Matrix & Maritime Brief Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_space_debris",
             title = "Space Debris Conjunction Warning",
             category = "Planetary & Quantum",
-            description = "Tracks 30,000+ orbital fragments to execute collision avoidance maneuvers for active satellites.",
+            description = "Interactive Kepler orbital speed/period calculator and conjunction risk modeling.",
             icon = Icons.Default.Warning,
-            badge = "ZERO RISK",
+            badge = "ORBITAL MATH",
             onLaunch = { vm, ctx ->
                 vm.toggleGlobeDialog(true)
-                Toast.makeText(ctx, "Space Debris Monitor Active", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Orbital Telemetry & Kepler Calculator Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_gravity_wave",
             title = "LIGO Gravitational Wave Detector",
             category = "Planetary & Quantum",
-            description = "Monitors laser interferometer spacetime distortions produced by binary black hole mergers.",
+            description = "Analyzes laser interferometry principles and astrophysical waveform models via AI Matrix.",
             icon = Icons.Default.Waves,
-            badge = "SPACETIME",
+            badge = "ASTROPHYSICS",
             onLaunch = { vm, ctx ->
-                vm.toggleSupremacyMatrixDialog(true)
-                Toast.makeText(ctx, "Gravitational Wave Detector Synced", Toast.LENGTH_SHORT).show()
+                vm.launchMatrixWithPreset(
+                    "Quantum Physics",
+                    "Explain LIGO laser interferometry strain sensitivity, Fabry-Perot arms, and chirp waveform analysis for binary black hole mergers.",
+                    autoExecute = false
+                )
+                Toast.makeText(ctx, "Astrophysics Matrix Preset Loaded", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_lunar_habitat",
             title = "Lunar South Pole Habitat Matrix",
             category = "Planetary & Quantum",
-            description = "Life support resource monitoring, water-ice mining logistics, and regolith radiation shielding.",
+            description = "Life-support modeling, orbital mechanics calculator, and lunar base engineering.",
             icon = Icons.Default.Brightness2,
-            badge = "LUNAR ICE",
+            badge = "LUNAR MISSION",
             onLaunch = { vm, ctx ->
                 vm.toggleGlobeDialog(true)
-                Toast.makeText(ctx, "Lunar Base Habitat Connected", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Planetary & Orbital Calculator Active", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_ozone_monitor",
             title = "Atmospheric Ozone & Methane Profiler",
             category = "Planetary & Quantum",
-            description = "Space-based spectrometer measuring parts-per-billion atmospheric greenhouse gas concentrations.",
+            description = "Atmospheric chemistry & regional climate modeling workbench.",
             icon = Icons.Default.Air,
-            badge = "SPECTROMETER",
+            badge = "CLIMATE AI",
             onLaunch = { vm, ctx ->
-                vm.toggleSatelliteDialog(true)
-                Toast.makeText(ctx, "Atmospheric Profiler Active", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("climate_geoengineering_radar")
+                Toast.makeText(ctx, "Climate & Atmospheric Radar Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1223,51 +1246,55 @@ object HubOptionsCatalog {
         ),
         HubOptionItem(
             id = "opt_kyber_1024",
-            title = "Post-Quantum Kyber-1024 Lattice Encryption",
+            title = "AES-256 & Cryptographic Key Vault",
             category = "Security & Vault",
-            description = "NIST-standardized post-quantum module lattice cryptography immune to quantum Shor's attack.",
+            description = "Encrypts private backup codes & secrets locally using PBKDF2-SHA256 + AES-256-GCM cipher.",
             icon = Icons.Default.VpnKey,
-            badge = "KYBER-1024",
+            badge = "AES-256",
             onLaunch = { vm, ctx ->
                 vm.toggleQuantumVault(true)
-                Toast.makeText(ctx, "Kyber-1024 Lattice Crypto Armed", Toast.LENGTH_SHORT).show()
+                vm.openFactoryById("encrypted_secret_vault")
+                Toast.makeText(ctx, "AES-256 Local Secret Vault Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_zero_trace",
-            title = "Zero-Trace Military RAM Scrubber",
+            title = "Zero-Trace Session & Cache Scrubber",
             category = "Security & Vault",
-            description = "DoD 5220.22-M 7-pass random bit overwrite purging transient session buffers and disk cache.",
+            description = "Clears active AI chat messages, attached files, and purges app temp cache files immediately.",
             icon = Icons.Default.DeleteSweep,
-            badge = "MIL-SPEC WIPE",
+            badge = "LIVE WIPE",
             onLaunch = { vm, ctx ->
                 vm.toggleZeroTraceWipeArmed(true)
                 vm.executeZeroTraceMemoryWipe()
-                Toast.makeText(ctx, "RAM Cache Scrubbed: Zero Residual Traces", Toast.LENGTH_SHORT).show()
+                vm.toggleTelemetryDialog(true)
+                Toast.makeText(ctx, "Session Memory & App Cache Scrubbed", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_faraday_emp",
-            title = "Faraday EMP Hardening Shield",
+            title = "Radio, VPN & Network Security Shield",
             category = "Security & Vault",
-            description = "Software-defined electromagnetic pulse mitigation isolating baseband radio transmitters.",
+            description = "Live ConnectivityManager audit inspecting Wi-Fi/Cellular/VPN/Private DNS status with quick Airplane Settings access.",
             icon = Icons.Default.Shield,
-            badge = "EMP HARDENED",
+            badge = "NETWORK AUDIT",
             onLaunch = { vm, ctx ->
                 vm.toggleFaradayEmpHardening(true)
-                Toast.makeText(ctx, "Faraday EMP Hardening Active", Toast.LENGTH_SHORT).show()
+                vm.toggleSecurityAuditDialog(true)
+                Toast.makeText(ctx, "Network & Device Security Audit Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_air_gap",
-            title = "Air-Gap Isolated Cold Storage Enclave",
+            title = "Offline Cold Storage & Air-Gap Lab",
             category = "Security & Vault",
-            description = "Cuts off all socket connections, enforcing zero-trust offline cryptography operations.",
+            description = "Verify offline connectivity state, provision AndroidKeyStore keys, and lock notes locally.",
             icon = Icons.Default.WifiOff,
-            badge = "AIR-GAPPED",
+            badge = "OFFLINE LAB",
             onLaunch = { vm, ctx ->
                 vm.toggleAirGapIsolation(true)
-                Toast.makeText(ctx, "Air-Gap Isolated Enclave Engaged", Toast.LENGTH_SHORT).show()
+                vm.toggleSecurityAuditDialog(true)
+                Toast.makeText(ctx, "Offline Cold Storage Security Lab Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1284,50 +1311,53 @@ object HubOptionsCatalog {
         ),
         HubOptionItem(
             id = "opt_indus_upi",
-            title = "Indus UPI Quantum Payment Gateway",
+            title = "Indus & OEM Direct UPI Hub",
             category = "Security & Vault",
-            description = "Encrypted digital rupee and UPI transaction channel with dual biometric attestation.",
+            description = "0% store-fee Direct UPI (PhonePe, GPay, Paytm, QR + UTR verification) for Indus, Samsung, Vivo & Mi builds.",
             icon = Icons.Default.Payment,
-            badge = "UPI QUANTUM",
+            badge = "DIRECT UPI",
             onLaunch = { vm, ctx ->
                 vm.toggleSubscriptionDialog(true)
-                Toast.makeText(ctx, "Indus UPI Gateway Ready", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Direct UPI Billing Hub Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_decoy_sandbox",
-            title = "Ghost Decoy Honeytoken Sandbox",
+            title = "Tamper Canary & Integrity Trap",
             category = "Security & Vault",
-            description = "Deploys synthetic dummy files to misdirect and flag forensic extraction attempts.",
+            description = "Writes a cryptographic SHA-256 canary file on device and monitors for unauthorized file tampering.",
             icon = Icons.Default.VisibilityOff,
-            badge = "HONEYPOT",
+            badge = "CANARY TRAP",
             onLaunch = { vm, ctx ->
                 vm.toggleGhostDecoyVault(true)
-                Toast.makeText(ctx, "Ghost Decoy Vault Armed", Toast.LENGTH_SHORT).show()
+                vm.toggleSecurityAuditDialog(true)
+                Toast.makeText(ctx, "Canary Integrity Lab Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_tpm_attest",
-            title = "Hardware Keystore & TPM Attestation",
+            title = "Android Hardware Keystore & TEE Lab",
             category = "Security & Vault",
-            description = "Generates RSA-4096 / ECC-P256 hardware-backed keys inside Android StrongBox Keymaster.",
+            description = "Generates real EC-P256 keys inside AndroidKeyStore TEE/StrongBox and verifies SHA-256 fingerprint.",
             icon = Icons.Default.LockClock,
-            badge = "STRONGBOX",
+            badge = "KEYSTORE TEE",
             onLaunch = { vm, ctx ->
                 vm.toggleQuantumVault(true)
-                Toast.makeText(ctx, "Hardware StrongBox Keymaster Active", Toast.LENGTH_SHORT).show()
+                vm.toggleSecurityAuditDialog(true)
+                Toast.makeText(ctx, "Hardware Keystore Lab Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
             id = "opt_sos_beacon",
-            title = "Emergency Tactical SOS Mesh Beacon",
+            title = "Emergency Tactical SOS Beacon",
             category = "Security & Vault",
-            description = "Broadcasts encrypted low-frequency Bluetooth mesh rescue signal with GPS coordinates.",
+            description = "Real Camera Flashlight Morse SOS strobe, loud emergency audio siren, 112 dialer, and 1-tap SOS alert share.",
             icon = Icons.Default.Sos,
-            badge = "SOS MESH",
+            badge = "REAL SOS",
             onLaunch = { vm, ctx ->
                 vm.toggleEmergencyMeshBeacon(true)
-                Toast.makeText(ctx, "SOS Mesh Beacon Transmitting", Toast.LENGTH_SHORT).show()
+                vm.toggleEmergencySosDialog(true)
+                Toast.makeText(ctx, "Emergency SOS Console Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1344,14 +1374,14 @@ object HubOptionsCatalog {
         ),
         HubOptionItem(
             id = "opt_mission_blueprint",
-            title = "Mission Blueprint & PDF Dossier",
+            title = "Export Vault & Saved Deliverables",
             category = "Security & Vault",
-            description = "Automated tactical architecture generator and Kyber-1024 encrypted military dossier export.",
+            description = "Inspect real saved Downloads & Agent artifacts, verify SHA-256 checksums, export, or share.",
             icon = Icons.Default.RocketLaunch,
-            badge = "PDF EXPORT",
+            badge = "EXPORT VAULT",
             onLaunch = { vm, ctx ->
-                vm.toggleTelemetryDialog(true)
-                Toast.makeText(ctx, "Tactical Blueprint & Dossier Export Ready", Toast.LENGTH_SHORT).show()
+                vm.toggleSavedDeliverablesDialog(true)
+                Toast.makeText(ctx, "Export Vault & Saved Deliverables Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1386,13 +1416,13 @@ object HubOptionsCatalog {
             id = "opt_market_oracle",
             title = "03 Sovereign Financial & Market Oracle",
             category = "Super Intelligence",
-            description = "Real-time NIFTY 50, SENSEX, NASDAQ, and Crypto quantum arbitrage and 24-48h breakout predictive trends.",
+            description = "Live BTC/ETH/SOL/XRP, Gold (PAXG), and USD/EUR/GBP/INR FX spots plus AI financial trend analysis.",
             icon = Icons.Default.TrendingUp,
             badge = "MARKET ORACLE",
             onLaunch = { vm, ctx ->
                 val f = FactoryData.allFactories.firstOrNull { it.id == "market_oracle_factory" }
-                if (f != null) vm.openStudioModal(f) else vm.toggleTelemetryDialog(true)
-                Toast.makeText(ctx, "Quantum Financial Oracle Connected", Toast.LENGTH_SHORT).show()
+                if (f != null) vm.openStudioModal(f) else vm.toggleLiveMarketTerminalDialog(true)
+                Toast.makeText(ctx, "Financial Market Oracle Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1465,15 +1495,15 @@ object HubOptionsCatalog {
         ),
         HubOptionItem(
             id = "opt_qpu_supercomputing_cluster",
-            title = "03 Quantum QPU Supercomputing Cluster",
+            title = "03 Quantum QPU Simulation Workbench",
             category = "Super Intelligence",
-            badge = "10,000 QUBITS",
-            description = "10,000+ Qubit cloud simulation core solving complex physics and material discovery in 0.0001ms.",
+            badge = "QPU WORKBENCH",
+            description = "Quantum algorithm modeling, physics simulation, and optimization problem solver via 03 AI.",
             icon = Icons.Default.Memory,
             onLaunch = { vm, ctx ->
                 val f = FactoryData.allFactories.firstOrNull { it.id == "qpu_supercomputing_cluster" }
                 if (f != null) vm.openStudioModal(f) else vm.toggleSupremacyMatrixDialog(true)
-                Toast.makeText(ctx, "10,000 Qubit Cluster Engaged", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Quantum QPU Simulation Workbench Engaged", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(

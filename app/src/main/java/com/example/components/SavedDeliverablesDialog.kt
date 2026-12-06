@@ -1,6 +1,10 @@
 package com.example.components
 
+import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -27,20 +32,167 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.AgentDeliverable
+import com.example.engine.AiAgentEngine
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.viewmodel.AsiViewModel
+import com.example.viewmodel.NavigationTab
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class DeliverableItem(
     val id: String,
     val title: String,
     val type: String,
+    val sizeBytes: Long,
     val size: String,
     val date: String,
     val sha256: String,
-    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val rawContent: String,
+    val icon: ImageVector,
     val categoryColor: Color
 )
+
+private fun sha256Hex(text: String): String {
+    return runCatching {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        digest.joinToString("") { "%02x".format(it) }
+    }.getOrDefault("unavailable")
+}
+
+private fun formatBytes(bytes: Long): String {
+    return when {
+        bytes < 1024L -> "$bytes B"
+        bytes < 1024L * 1024L -> "${(bytes / 1024.0).let { String.format(Locale.US, "%.1f", it) }} KB"
+        else -> "${(bytes / (1024.0 * 1024.0)).let { String.format(Locale.US, "%.2f", it) }} MB"
+    }
+}
+
+private fun iconForFile(name: String): Pair<ImageVector, Color> {
+    val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
+    return when (ext) {
+        "kt", "py", "js", "ts", "json", "html", "sql" -> Icons.Default.Code to CyberCyan
+        "csv" -> Icons.Default.TableChart to CyberGreen
+        "md", "txt" -> Icons.Default.Description to Color(0xFF38BDF8)
+        "pdf" -> Icons.Default.PictureAsPdf to CyberYellow
+        else -> Icons.Default.InsertDriveFile to CyberCyan
+    }
+}
+
+private fun scanSavedVaultDeliverables(
+    context: Context,
+    activeDeliverable: AgentDeliverable?
+): List<DeliverableItem> {
+    val results = mutableListOf<DeliverableItem>()
+    val seenTitles = mutableSetOf<String>()
+    val dateFmt = SimpleDateFormat("MMM dd, HH:mm", Locale.US)
+
+    if (activeDeliverable != null) {
+        val (ic, col) = iconForFile(activeDeliverable.fileName)
+        val bytes = activeDeliverable.rawContent.toByteArray(Charsets.UTF_8).size.toLong()
+        seenTitles += activeDeliverable.fileName
+        results += DeliverableItem(
+            id = activeDeliverable.id,
+            title = activeDeliverable.fileName,
+            type = "Active Agent Session • ${activeDeliverable.title}",
+            sizeBytes = bytes,
+            size = formatBytes(bytes),
+            date = activeDeliverable.timestamp,
+            sha256 = sha256Hex(activeDeliverable.rawContent),
+            rawContent = activeDeliverable.rawContent,
+            icon = ic,
+            categoryColor = col
+        )
+    }
+
+    // 1. Scan own-app MediaStore Downloads entries on Android Q+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        runCatching {
+            val projection = arrayOf(
+                MediaStore.MediaColumns._ID,
+                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_MODIFIED,
+                MediaStore.MediaColumns.RELATIVE_PATH
+            )
+            context.contentResolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                projection,
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                arrayOf("%03_ASI_Deliverables%"),
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+            )?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
+                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)
+
+                while (cursor.moveToNext()) {
+                    val rowId = cursor.getLong(idCol)
+                    val name = cursor.getString(nameCol) ?: continue
+                    if (!seenTitles.add(name)) continue
+                    val size = cursor.getLong(sizeCol)
+                    val modSec = cursor.getLong(dateCol)
+                    val uri = android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, rowId)
+                    val content = runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                    val (ic, col) = iconForFile(name)
+                    results += DeliverableItem(
+                        id = "ms_$rowId",
+                        title = name,
+                        type = "Saved in Downloads/03_ASI_Deliverables",
+                        sizeBytes = size,
+                        size = formatBytes(size),
+                        date = if (modSec > 0) dateFmt.format(Date(modSec * 1000L)) else "Saved",
+                        sha256 = sha256Hex(content.ifBlank { name }),
+                        rawContent = content.ifBlank { "Saved file: $name (${formatBytes(size)})" },
+                        icon = ic,
+                        categoryColor = col
+                    )
+                }
+            }
+        }
+    }
+
+    // 2. Scan app documents / files directories
+    val dirs = listOfNotNull(
+        context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS),
+        context.filesDir
+    )
+    dirs.forEach { dir ->
+        dir.listFiles()?.filter { it.isFile && it.name.contains('.') && !it.name.startsWith(".") }
+            ?.sortedByDescending { it.lastModified() }
+            ?.forEach { file ->
+                if (!seenTitles.add(file.name)) return@forEach
+                val text = runCatching {
+                    if (file.length() <= 250_000L) file.readText() else "Binary / Large file (${formatBytes(file.length())})"
+                }.getOrDefault("")
+                val (ic, col) = iconForFile(file.name)
+                results += DeliverableItem(
+                    id = "file_${file.absolutePath.hashCode()}",
+                    title = file.name,
+                    type = "Local App Storage (${file.parentFile?.name ?: "files"})",
+                    sizeBytes = file.length(),
+                    size = formatBytes(file.length()),
+                    date = dateFmt.format(Date(file.lastModified())),
+                    sha256 = sha256Hex(text.ifBlank { file.name }),
+                    rawContent = text,
+                    icon = ic,
+                    categoryColor = col
+                )
+            }
+    }
+
+    return results
+}
 
 @Composable
 fun SavedDeliverablesDialog(
@@ -49,71 +201,27 @@ fun SavedDeliverablesDialog(
 ) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val activeDeliverable by viewModel.activeDeliverable.collectAsState()
 
-    val deliverables = remember {
-        listOf(
-            DeliverableItem(
-                id = "1",
-                title = "03_SWARM_ORCHESTRATION_CORE.kt",
-                type = "Kotlin Source Code (100% Zero-Latency)",
-                size = "1.4 MB",
-                date = "Today, 10:48 PM",
-                sha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                icon = Icons.Default.Code,
-                categoryColor = CyberCyan
-            ),
-            DeliverableItem(
-                id = "2",
-                title = "4K_PRORES_CINEMATIC_LUT.cube",
-                type = "Color Grading Profile (Hollywood Standard)",
-                size = "8.2 MB",
-                date = "Today, 10:42 PM",
-                sha256 = "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
-                icon = Icons.Default.MovieFilter,
-                categoryColor = CyberPink
-            ),
-            DeliverableItem(
-                id = "3",
-                title = "QUANTUM_BCI_TELEPATHY_PATENT_V3.pdf",
-                type = "Global IP Whitepaper & Telemetry Spec",
-                size = "4.6 MB",
-                date = "Yesterday",
-                sha256 = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
-                icon = Icons.Default.Description,
-                categoryColor = CyberGreen
-            ),
-            DeliverableItem(
-                id = "4",
-                title = "BIO_LONGEVITY_TELOMERE_PROTOCOL.docx",
-                type = "Cellular Regeneration & Bio-Genome Blueprint",
-                size = "3.1 MB",
-                date = "2 days ago",
-                sha256 = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
-                icon = Icons.Default.Biotech,
-                categoryColor = Color(0xFF10B981)
-            ),
-            DeliverableItem(
-                id = "5",
-                title = "PANKAJ_BARMAN_SOVEREIGN_EQUITY.enc",
-                type = "Post-Quantum Cryptographic Proof of Ownership",
-                size = "512 KB",
-                date = "Permanent",
-                sha256 = "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
-                icon = Icons.Default.VerifiedUser,
-                categoryColor = Color(0xFFF59E0B)
-            ),
-            DeliverableItem(
-                id = "6",
-                title = "GODS_EYE_DEFENSE_TOPOLOGY_GRID.json",
-                type = "Orbital Satellite & Defense Vector Graph",
-                size = "980 KB",
-                date = "3 days ago",
-                sha256 = "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
-                icon = Icons.Default.Sensors,
-                categoryColor = CyberCyan
-            )
-        )
+    var deliverables by remember { mutableStateOf<List<DeliverableItem>>(emptyList()) }
+    var isScanning by remember { mutableStateOf(true) }
+
+    fun refreshVault() {
+        scope.launch {
+            isScanning = true
+            deliverables = withContext(Dispatchers.IO) {
+                scanSavedVaultDeliverables(context, activeDeliverable)
+            }
+            isScanning = false
+        }
     }
+
+    LaunchedEffect(activeDeliverable) {
+        refreshVault()
+    }
+
+    val totalBytes = deliverables.sumOf { it.sizeBytes }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -152,7 +260,7 @@ fun SavedDeliverablesDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(imageVector = Icons.Default.FolderZip, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(24.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
@@ -163,24 +271,26 @@ fun SavedDeliverablesDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Production Assets • Codes • Models • Legal Patents",
+                                    text = "Real Device Downloads & Active Agent Artifacts",
                                     color = Color(0xFF94A3B8),
                                     fontSize = 10.sp
                                 )
                             }
                         }
 
-                        IconButton(
-                            onClick = onDismiss,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        Row {
+                            IconButton(onClick = { refreshVault() }, modifier = Modifier.size(34.dp)) {
+                                Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = CyberCyan)
+                            }
+                            IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                                Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Summary Stats Card
+                    // Real Summary Stats Card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -194,49 +304,79 @@ fun SavedDeliverablesDialog(
                             horizontalArrangement = Arrangement.SpaceAround
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("6 Assets", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Stored in Vault", color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                Text("${deliverables.size} File(s)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Verified on Device", color = Color(0xFF94A3B8), fontSize = 9.sp)
                             }
                             Box(modifier = Modifier.width(1.dp).height(24.dp).background(Color(0xFF1B3D5E)))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("18.8 MB", color = CyberCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Encrypted Data", color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                Text(formatBytes(totalBytes), color = CyberCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Total Size", color = Color(0xFF94A3B8), fontSize = 9.sp)
                             }
                             Box(modifier = Modifier.width(1.dp).height(24.dp).background(Color(0xFF1B3D5E)))
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("Level 0 God", color = CyberGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Clearance", color = Color(0xFF94A3B8), fontSize = 9.sp)
+                                Text("SHA-256", color = CyberGreen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text("Checksum", color = Color(0xFF94A3B8), fontSize = 9.sp)
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    Text("SECURE STORED ARTIFACTS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("STORED ARTIFACTS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(deliverables) { item ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF071424))
-                                    .border(1.dp, Color(0xFF132A44), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Column {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                    if (isScanning) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = CyberCyan)
+                        }
+                    } else if (deliverables.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF071424))
+                                .border(1.dp, Color(0xFF132A44), RoundedCornerShape(14.dp))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(40.dp))
+                                Text("Vault abhi khali hai", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "AI Agent, Coding Studio, ya Studio Workbench se koi bhi file generate karke Save dabayein — woh yahan real file ke roop mein dikhegi.",
+                                    color = CyberTextSecondary,
+                                    fontSize = 12.sp
+                                )
+                                Button(
+                                    onClick = {
+                                        onDismiss()
+                                        viewModel.setTab(NavigationTab.AI_AGENT)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
+                                ) {
+                                    Text("Open AI Agent Workspace →", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(deliverables, key = { it.id }) { item ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF071424))
+                                        .border(1.dp, Color(0xFF132A44), RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
+                                ) {
+                                    Column {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -254,83 +394,86 @@ fun SavedDeliverablesDialog(
                                             }
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Column {
-                                                Text(
-                                                    text = item.title,
-                                                    color = Color.White,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = item.type,
-                                                    color = Color(0xFF94A3B8),
-                                                    fontSize = 9.5.sp
-                                                )
-                                                Text(
-                                                    text = "${item.size} • ${item.date}",
-                                                    color = CyberCyan,
-                                                    fontSize = 9.sp
-                                                )
+                                                Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                                Text(item.type, color = Color(0xFF94A3B8), fontSize = 9.5.sp)
+                                                Text("${item.size} • ${item.date}", color = CyberCyan, fontSize = 9.sp)
                                             }
                                         }
-                                    }
 
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                        Spacer(modifier = Modifier.height(10.dp))
 
-                                    // Action buttons for deliverable
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        // Export button
-                                        Button(
-                                            onClick = {
-                                                CyberSoundEngine.playQuantumPulse(context)
-                                                Toast.makeText(context, "✅ Exported ${item.title} to /storage/emulated/0/03_ASI_VAULT/", Toast.LENGTH_SHORT).show()
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0C2B47)),
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Icon(imageVector = Icons.Default.FileDownload, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(14.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Export", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        }
+                                            Button(
+                                                onClick = {
+                                                    CyberSoundEngine.playQuantumPulse(context)
+                                                    scope.launch {
+                                                        val ext = item.title.substringAfterLast('.', "txt")
+                                                        val del = AgentDeliverable(
+                                                            id = item.id,
+                                                            title = item.title,
+                                                            fileName = item.title,
+                                                            fileExtension = ext,
+                                                            contentType = "text/plain",
+                                                            rawContent = item.rawContent,
+                                                            summary = item.type,
+                                                            metrics = mapOf("SHA256" to item.sha256.take(12)),
+                                                            timestamp = item.date
+                                                        )
+                                                        val ok = AiAgentEngine.saveDeliverableToDevice(context, del)
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (ok) "✅ Saved ${item.title} to Downloads/03_ASI_Deliverables" else "Could not export file",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                        refreshVault()
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0C2B47)),
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Default.FileDownload, contentDescription = null, tint = CyberCyan, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Export", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
 
-                                        // Share button
-                                        Button(
-                                            onClick = {
-                                                CyberSoundEngine.playQuantumPulse(context)
-                                                val sendIntent = Intent().apply {
-                                                    action = Intent.ACTION_SEND
-                                                    putExtra(Intent.EXTRA_TEXT, "03 Global ASI Sovereign Deliverable: ${item.title}\nSHA256: ${item.sha256}\nAuthored by Founder Pankaj Barman.")
-                                                    type = "text/plain"
-                                                }
-                                                val shareIntent = Intent.createChooser(sendIntent, "Share 03 Deliverable")
-                                                context.startActivity(shareIntent)
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F3A2A)),
-                                            shape = RoundedCornerShape(8.dp),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(imageVector = Icons.Default.Share, contentDescription = null, tint = CyberGreen, modifier = Modifier.size(14.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Share", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                        }
+                                            Button(
+                                                onClick = {
+                                                    CyberSoundEngine.playQuantumPulse(context)
+                                                    val sendIntent = Intent().apply {
+                                                        action = Intent.ACTION_SEND
+                                                        putExtra(Intent.EXTRA_SUBJECT, item.title)
+                                                        putExtra(Intent.EXTRA_TEXT, "${item.title}\n\n${item.rawContent.take(3000)}\n\nSHA-256: ${item.sha256}")
+                                                        type = "text/plain"
+                                                    }
+                                                    context.startActivity(Intent.createChooser(sendIntent, "Share Deliverable"))
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F3A2A)),
+                                                shape = RoundedCornerShape(8.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Default.Share, contentDescription = null, tint = CyberGreen, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Share", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            }
 
-                                        // Copy Hash button
-                                        OutlinedButton(
-                                            onClick = {
-                                                CyberSoundEngine.playTactileChime(context)
-                                                clipboardManager.setText(AnnotatedString(item.sha256))
-                                                Toast.makeText(context, "Copied SHA-256 Hash", Toast.LENGTH_SHORT).show()
-                                            },
-                                            shape = RoundedCornerShape(8.dp),
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E3A5F)),
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                            OutlinedButton(
+                                                onClick = {
+                                                    CyberSoundEngine.playTactileChime(context)
+                                                    clipboardManager.setText(AnnotatedString(item.sha256))
+                                                    Toast.makeText(context, "Copied SHA-256 Hash", Toast.LENGTH_SHORT).show()
+                                                },
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF1E3A5F)),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                            }
                                         }
                                     }
                                 }

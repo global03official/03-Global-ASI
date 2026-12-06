@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import android.content.Context
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +58,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -148,6 +152,7 @@ fun PhotoStudioSection(
     val isGenerating by viewModel.isPhotoGenerating.collectAsState()
     val photoProgress by viewModel.photoProgress.collectAsState()
     val photoStatusText by viewModel.photoStatusText.collectAsState()
+    val generatedPhotoBitmap by viewModel.generatedPhotoBitmap.collectAsState()
 
     // Initialize default sample photo
     LaunchedEffect(Unit) {
@@ -749,35 +754,83 @@ fun PhotoStudioSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp)
+                        .heightIn(min = 175.dp, max = 260.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .border(1.dp, Color(0xFF142B44), RoundedCornerShape(14.dp))
                         .background(Color(0xFF050D18)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.logo_03_global_asi),
-                            contentDescription = "03 Global ASI Logo",
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = photoStatusText,
-                            color = Color(0xFF38BDF8),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "8K Resolution (7680x4320) • Ultra HDR • PBR Ready",
-                            color = CyberTextSecondary,
-                            fontSize = 10.sp
-                        )
+                    val genBmp = generatedPhotoBitmap
+                    if (genBmp != null) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                        ) {
+                            Image(
+                                bitmap = genBmp.asImageBitmap(),
+                                contentDescription = "Generated AI Photo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(175.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = photoStatusText,
+                                color = CyberGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch(Dispatchers.IO) {
+                                            val uri = PhotoEnhancerEngine.saveBitmapToGallery(context, genBmp, "03_ASI_AI_Photo")
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(context, if (uri != null) "✅ Saved to Gallery" else "Save failed", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Save PNG", fontSize = 11.sp)
+                                }
+                                Button(
+                                    onClick = { viewModel.openPhotoEditorWithBitmap(genBmp) },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
+                                ) {
+                                    Text("Edit in Studio", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(12.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.logo_03_global_asi),
+                                contentDescription = "03 Global ASI Logo",
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = photoStatusText,
+                                color = Color(0xFF38BDF8),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Nano Banana 2.1 AI Synthesis • Real Cloud Render",
+                                color = CyberTextSecondary,
+                                fontSize = 10.sp
+                            )
+                        }
                     }
                 }
             }
@@ -891,6 +944,7 @@ fun VideoStudioSection(
     val isGenerating by viewModel.isVideoGenerating.collectAsState()
     val videoProgress by viewModel.videoProgress.collectAsState()
     val videoStatusText by viewModel.videoStatusText.collectAsState()
+    val videoScriptPreview by viewModel.videoScriptPreview.collectAsState()
 
     val styles = listOf(
         "Drone Flyover 4K",
@@ -1491,43 +1545,78 @@ fun VideoStudioSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp)
+                        .heightIn(min = 150.dp, max = 260.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .border(1.dp, Color(0xFF28200F), RoundedCornerShape(14.dp))
-                        .background(Color(0xFF050D18)),
+                        .background(Color(0xFF050D18))
+                        .padding(12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF241C0A))
-                                .border(1.5.dp, Color(0xFFFBBF24), CircleShape),
-                            contentAlignment = Alignment.Center
+                    val script = videoScriptPreview
+                    if (!script.isNullOrBlank()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(videoStatusText, color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 140.dp)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                Text(script, color = Color.White, fontSize = 11.5.sp, lineHeight = 16.sp)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Video Script", script))
+                                        Toast.makeText(context, "Storyboard copied!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Copy Script", fontSize = 11.sp)
+                                }
+                                Button(
+                                    onClick = { viewModel.toggleVideoEditorDialog(true) },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color.Black)
+                                ) {
+                                    Text("Open Video Editor", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(8.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Play Video",
-                                tint = Color(0xFFFBBF24),
-                                modifier = Modifier.size(32.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF241C0A))
+                                    .border(1.5.dp, Color(0xFFFBBF24), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Movie,
+                                    contentDescription = "Storyboard",
+                                    tint = Color(0xFFFBBF24),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = videoStatusText,
+                                color = Color(0xFFFBBF24),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Gemini Film Director Storyboard & Shot Planner",
+                                color = CyberTextSecondary,
+                                fontSize = 10.sp
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = videoStatusText,
-                            color = Color(0xFFFBBF24),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Duration: 12.4s • ProRes 422 HQ • Multi-Angle Cinema",
-                            color = CyberTextSecondary,
-                            fontSize = 10.sp
-                        )
                     }
                 }
             }

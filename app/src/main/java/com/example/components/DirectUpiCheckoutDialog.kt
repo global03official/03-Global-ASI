@@ -473,10 +473,13 @@ fun DirectUpiCheckoutDialog(
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                text = if (paymentViewModel.isVerifiedFounder) {
-                                                    "CEO Pankaj Barman: Set your original PhonePe/GPay/Bank UPI ID once so every app payment arrives straight into your bank account."
-                                                } else {
-                                                    "Merchant UPI channel is updating. Please try Google Play Billing or retry shortly."
+                                                text = when {
+                                                    paymentViewModel.isVerifiedFounder ->
+                                                        "CEO Pankaj Barman: Set your original PhonePe/GPay/Bank UPI ID once so every app payment arrives straight into your bank account."
+                                                    storeInstallInfo.isPlayBillingSupported ->
+                                                        "Merchant UPI channel is updating. Please try Google Play Billing or retry shortly."
+                                                    else ->
+                                                        "Founder UPI receiving channel is updating. Please retry shortly or contact global03official@gmail.com."
                                                 },
                                                 color = Color(0xFFFDE68A),
                                                 fontSize = 11.sp,

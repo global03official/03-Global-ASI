@@ -775,6 +775,7 @@ fun SettingsScreen(
                 item {
                     val badgeColor = when (storeInstallInfo.channel) {
                         StoreDistributionChannel.INDUS_APPSTORE -> Color(0xFFA855F7)
+                        StoreDistributionChannel.SAMSUNG_GALAXY_STORE -> Color(0xFF60A5FA)
                         StoreDistributionChannel.XIAOMI_GETAPPS -> Color(0xFFFB923C)
                         StoreDistributionChannel.VIVO_APPSTORE -> Color(0xFF38BDF8)
                         StoreDistributionChannel.REALME_OPPO_MARKET -> CyberYellow
@@ -893,14 +894,14 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "PhonePe Indus Appstore Publish Checklist",
+                                        text = "Indus, Vivo, Mi & Samsung Publish Checklist",
                                         color = Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Icon(
                                         imageVector = if (showIndusGuide) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Toggle Indus publish checklist",
+                                        contentDescription = "Toggle OEM store publish checklist",
                                         tint = CyberGreen
                                     )
                                 }
@@ -908,11 +909,10 @@ fun SettingsScreen(
 
                             if (showIndusGuide) {
                                 Text(
-                                    text = "1. Export Signed Release APK / AAB with your upload keystore.\n" +
-                                        "2. CRITICAL: Add your Release Keystore SHA-1 & SHA-256 to Firebase Console (project: gen-lang-client-0341124625) so Google Sign-In works in the Indus Release APK.\n" +
-                                        "3. Register Free Developer Account on PhonePe Indus Appstore Console (0% Store Commission).\n" +
-                                        "4. Upload APK/AAB, 512px Icon, Banner, Screenshots & Official Privacy Policy URL.\n" +
-                                        "5. For paid ads/VIP inside Indus builds, integrate Razorpay or PhonePe Payment Gateway once merchant KYC is approved.",
+                                    text = "1. Download Signed Release APK (`app-release.apk`) from GitHub Actions Release workflow.\n" +
+                                        "2. CRITICAL: Add your Release Keystore SHA-1 & SHA-256 (from `release-sha-fingerprints.txt`) into Firebase Console (project: gen-lang-client-0341124625) so Google Sign-In & Gemini AI work in OEM Release APKs.\n" +
+                                        "3. Upload the Signed Release APK to PhonePe Indus Appstore, Samsung Galaxy Store, Vivo V-Appstore, Xiaomi Mi GetApps & Realme/OPPO Market.\n" +
+                                        "4. Set your Bank UPI ID inside Settings → CEO Bank UPI Hub — 0% store commission, direct PhonePe / GPay / Paytm UPI payouts go straight to your bank.",
                                     color = Color(0xFFCBD5E1),
                                     fontSize = 11.sp,
                                     lineHeight = 16.5.sp

@@ -129,7 +129,7 @@ fun FactoriesScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "⚡ NIFTY 50: 25,410 (+0.8%) • SENSEX: 83,120 (+0.7%)",
+                        text = "⚡ LIVE CRYPTO • USD/INR • ARB TERMINAL",
                         color = Color(0xFF38BDF8),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,

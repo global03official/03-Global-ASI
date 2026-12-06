@@ -371,7 +371,7 @@ fun MasterToolUnlockDialog(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "View All VIP Plans & Google Play Billing",
+                            text = if (isPlayStoreStrict) "View All VIP Plans & Google Play Billing" else "View All VIP Plans & Direct UPI",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold

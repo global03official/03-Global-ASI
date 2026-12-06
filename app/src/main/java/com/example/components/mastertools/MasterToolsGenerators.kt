@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -32,17 +31,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ai.GeminiMultiTaskEngine
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.util.MasterPromptResult
-import com.example.util.MasterToolsEngine
 import com.example.util.PhotoEnhancerEngine
 import com.example.util.VideoStoryboardResult
+import com.example.util.VideoStoryboardScene
 import com.example.viewmodel.AsiViewModel
 import com.example.viewmodel.NavigationTab
+import com.google.firebase.ai.type.Schema
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+private sealed interface ImageGenUiState {
+    data object Idle : ImageGenUiState
+    data object Loading : ImageGenUiState
+    data class Success(val bitmap: Bitmap) : ImageGenUiState
+    data class Error(val message: String) : ImageGenUiState
+}
+
+private val storyboardSchema: Schema by lazy {
+    Schema.obj(
+        mapOf(
+            "title" to Schema.string("Short crisp video title"),
+            "bpmNote" to Schema.string("Music mood & pacing note e.g. 120 BPM Electronic"),
+            "scene1Time" to Schema.string("e.g. 0:00-0:04"),
+            "scene1Title" to Schema.string("Hook scene title"),
+            "scene1Visual" to Schema.string("Camera framing and lighting direction"),
+            "scene1Vo" to Schema.string("Spoken voiceover line for scene 1"),
+            "scene2Time" to Schema.string("e.g. 0:04-0:20"),
+            "scene2Title" to Schema.string("Core story scene title"),
+            "scene2Visual" to Schema.string("Visual action direction"),
+            "scene2Vo" to Schema.string("Spoken voiceover script for scene 2"),
+            "scene3Time" to Schema.string("e.g. 0:20-0:30"),
+            "scene3Title" to Schema.string("CTA climax scene title"),
+            "scene3Visual" to Schema.string("Closing visual direction"),
+            "scene3Vo" to Schema.string("Closing CTA voiceover line"),
+            "hashtags" to Schema.string("6 relevant hashtags separated by spaces")
+        )
+    )
+}
+
+private val masterPromptSchema: Schema by lazy {
+    Schema.obj(
+        mapOf(
+            "masterPrompt" to Schema.string("Complete production-ready mega prompt tailored to topic, style, and category"),
+            "negativePrompt" to Schema.string("Comma-separated negative constraints / elements to avoid"),
+            "executionParams" to Schema.string("Concise parameter summary e.g. Category | Style | Lighting | Precision")
+        )
+    )
+}
 
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -60,27 +103,43 @@ fun MasterAiMediaGeneratorDialog(
     val scope = rememberCoroutineScope()
     var activeTab by remember { mutableStateOf(0) } // 0 = AI Image, 1 = AI Video
 
-    // AI Image state
-    var imagePrompt by remember { mutableStateOf(initialPrompt.ifBlank { "Futuristic Cyber City 03 Sunset over Ocean" }) }
+    // AI Image state (Real Nano Banana 2.1 Firebase AI Logic)
+    var imagePrompt by remember { mutableStateOf(initialPrompt.ifBlank { "Futuristic Cyber City Sunset over Neon Ocean" }) }
     var imageStyle by remember { mutableStateOf("Cyberpunk 03") }
     var aspectRatio by remember { mutableStateOf("1:1") }
-    var generatedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var isRenderingImg by remember { mutableStateOf(false) }
+    var imageGenState by remember { mutableStateOf<ImageGenUiState>(ImageGenUiState.Idle) }
 
-    // AI Video state
-    var videoPrompt by remember { mutableStateOf(initialPrompt.ifBlank { "03 Master Tools Se 10x Fast Content Creation" }) }
+    // AI Video state (Real Gemini Structured Storyboard)
+    var videoPrompt by remember { mutableStateOf(initialPrompt.ifBlank { "AI Tools Se 10x Fast Content Creation" }) }
     var videoFormat by remember { mutableStateOf("Reels / Shorts (9:16)") }
     var videoDuration by remember { mutableStateOf(30) }
     var videoLang by remember { mutableStateOf("Hinglish") }
+    var isGeneratingVideo by remember { mutableStateOf(false) }
+    var videoError by remember { mutableStateOf<String?>(null) }
     var storyboard by remember { mutableStateOf<VideoStoryboardResult?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (generatedBitmap == null) {
-            isRenderingImg = true
-            generatedBitmap = withContext(Dispatchers.Default) {
-                MasterToolsEngine.synthesizeAiArtworkBitmap(imagePrompt, imageStyle, aspectRatio)
+    fun triggerImageGeneration() {
+        val cleanPrompt = imagePrompt.trim()
+        if (cleanPrompt.isEmpty()) {
+            Toast.makeText(context, "Enter an image prompt first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        CyberSoundEngine.playQuantumPulse(context)
+        scope.launch {
+            imageGenState = ImageGenUiState.Loading
+            try {
+                val bmp = GeminiMultiTaskEngine.generateImage(
+                    prompt = cleanPrompt,
+                    style = imageStyle,
+                    aspectRatioLabel = aspectRatio
+                )
+                imageGenState = ImageGenUiState.Success(bmp)
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                imageGenState = ImageGenUiState.Error(GeminiMultiTaskEngine.formatReadableError(e))
+            } catch (t: Throwable) {
+                imageGenState = ImageGenUiState.Error(GeminiMultiTaskEngine.formatReadableError(t))
             }
-            isRenderingImg = false
         }
     }
 
@@ -110,7 +169,7 @@ fun MasterAiMediaGeneratorDialog(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("03 AI Video + AI Image Generator", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("100% On-Device Synthesis • ₹0 Cloud Cost", color = CyberGreen, fontSize = 10.5.sp)
+                            Text("Powered by Firebase AI Logic & Nano Banana 2.1", color = CyberCyan, fontSize = 10.5.sp)
                         }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_media_gen_dialog")) {
@@ -122,7 +181,7 @@ fun MasterAiMediaGeneratorDialog(
 
                 // Mode Switcher
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("AI Image Generator" to Icons.Default.Image, "AI Video Generator" to Icons.Default.VideoCall).forEachIndexed { idx, (label, icon) ->
+                    listOf("AI Image Generator" to Icons.Default.Image, "AI Video Storyboard" to Icons.Default.VideoCall).forEachIndexed { idx, (label, icon) ->
                         val selected = activeTab == idx
                         Button(
                             onClick = { activeTab = idx },
@@ -165,7 +224,7 @@ fun MasterAiMediaGeneratorDialog(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf("Cyber City 03", "Mountain Sunset", "Space Galaxy", "Ocean Waves", "Gold Quantum Logo").forEach { preset ->
+                            listOf("Cyber City 03", "Mountain Sunset", "Space Galaxy", "Ocean Waves", "Gold Quantum Emblem").forEach { preset ->
                                 FilterChip(
                                     selected = imagePrompt.contains(preset, ignoreCase = true),
                                     onClick = { imagePrompt = preset },
@@ -179,7 +238,7 @@ fun MasterAiMediaGeneratorDialog(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf("Cyberpunk 03", "Cinematic Gold", "Anime Neon", "Abstract Quantum", "Sunset Realism").forEach { st ->
+                            listOf("Cyberpunk 03", "Cinematic Gold", "Anime Neon", "Abstract Quantum", "Photorealistic Studio").forEach { st ->
                                 FilterChip(
                                     selected = imageStyle == st,
                                     onClick = { imageStyle = st },
@@ -200,74 +259,126 @@ fun MasterAiMediaGeneratorDialog(
                         }
 
                         Button(
-                            onClick = {
-                                CyberSoundEngine.playQuantumPulse(context)
-                                scope.launch {
-                                    isRenderingImg = true
-                                    generatedBitmap = withContext(Dispatchers.Default) {
-                                        MasterToolsEngine.synthesizeAiArtworkBitmap(imagePrompt, imageStyle, aspectRatio)
-                                    }
-                                    isRenderingImg = false
-                                }
-                            },
+                            onClick = { triggerImageGeneration() },
+                            enabled = imageGenState !is ImageGenUiState.Loading,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("generate_ai_image_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(if (isRenderingImg) "SYNTHESIZING HD ART..." else "GENERATE HD AI IMAGE", fontWeight = FontWeight.Bold)
+                            if (imageGenState is ImageGenUiState.Loading) {
+                                CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("GENERATING VIA NANO BANANA (30-60s)...", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            } else {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("GENERATE HD AI IMAGE", fontWeight = FontWeight.Bold)
+                            }
                         }
 
-                        generatedBitmap?.let { bmp ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 200.dp, max = 300.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.Black)
-                                    .border(1.dp, CyberCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = "Generated AI Artwork",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = {
-                                        scope.launch(Dispatchers.IO) {
-                                            val saved = PhotoEnhancerEngine.saveBitmapToGallery(context, bmp, "03_AI_Art")
-                                            withContext(Dispatchers.Main) {
-                                                Toast.makeText(
-                                                    context,
-                                                    if (saved != null) "Saved to Gallery (Pictures/03GlobalASI)!" else "Save failed",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("save_ai_image_gallery_button")
+                        when (val state = imageGenState) {
+                            is ImageGenUiState.Idle -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF0A1B2E))
+                                        .border(1.dp, CyberBorder, RoundedCornerShape(14.dp))
+                                        .padding(18.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Save PNG", fontSize = 12.sp)
+                                    Text(
+                                        "Tap GENERATE HD AI IMAGE above to synthesize bespoke artwork via Nano Banana 2.1.",
+                                        color = CyberTextSecondary,
+                                        fontSize = 12.sp
+                                    )
                                 }
-                                Button(
-                                    onClick = {
-                                        onDismiss()
-                                        viewModel.openPhotoEditorWithBitmap(bmp)
-                                    },
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("edit_ai_image_studio_button"),
-                                    colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black)
+                            }
+                            is ImageGenUiState.Loading -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(210.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF0A1D33))
+                                        .border(1.dp, CyberCyan.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Edit in Studio", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        CircularProgressIndicator(color = CyberCyan)
+                                        Text("Synthesizing real AI image on Firebase AI Logic...", color = Color.White, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                            is ImageGenUiState.Error -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF2A0D16))
+                                        .border(1.dp, CyberRed, RoundedCornerShape(14.dp))
+                                        .padding(14.dp)
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Image Generation Failed", color = CyberRed, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(state.message, color = Color.White, fontSize = 11.5.sp, lineHeight = 16.sp)
+                                        OutlinedButton(onClick = { triggerImageGeneration() }) {
+                                            Text("Retry Synthesis", color = Color.White, fontSize = 11.5.sp)
+                                        }
+                                    }
+                                }
+                            }
+                            is ImageGenUiState.Success -> {
+                                val bmp = state.bitmap
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 210.dp, max = 320.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color.Black)
+                                        .border(1.dp, CyberCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        bitmap = bmp.asImageBitmap(),
+                                        contentDescription = "Generated AI Artwork",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            scope.launch(Dispatchers.IO) {
+                                                val saved = PhotoEnhancerEngine.saveBitmapToGallery(context, bmp, "03_AI_Art")
+                                                withContext(Dispatchers.Main) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        if (saved != null) "Saved to Gallery (Pictures/03GlobalASI)!" else "Save failed",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("save_ai_image_gallery_button")
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Save PNG", fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onDismiss()
+                                            viewModel.openPhotoEditorWithBitmap(bmp)
+                                        },
+                                        modifier = Modifier.weight(1f).height(48.dp).testTag("edit_ai_image_studio_button"),
+                                        colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black)
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Edit in Studio", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -306,16 +417,78 @@ fun MasterAiMediaGeneratorDialog(
 
                         Button(
                             onClick = {
+                                val topic = videoPrompt.trim()
+                                if (topic.isEmpty()) {
+                                    Toast.makeText(context, "Enter a video topic first", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
                                 CyberSoundEngine.playQuantumPulse(context)
-                                storyboard = MasterToolsEngine.generateAiVideoStoryboard(videoPrompt, videoFormat, videoDuration, videoLang)
+                                scope.launch {
+                                    isGeneratingVideo = true
+                                    videoError = null
+                                    try {
+                                        val jsonStr = GeminiMultiTaskEngine.generateStructuredJson(
+                                            systemInstruction = "You are a Viral Video Director & Scriptwriter. Build a tight 3-scene timed storyboard with strong 3-second hook, clear visual camera directions, and natural voiceover in the requested language.",
+                                            prompt = "Topic: $topic\nFormat: $videoFormat\nDuration: ${videoDuration}s\nVoiceover Language: $videoLang",
+                                            responseSchema = storyboardSchema,
+                                            maxTokens = 2048
+                                        )
+                                        val j = JSONObject(jsonStr)
+                                        storyboard = VideoStoryboardResult(
+                                            title = j.optString("title", topic),
+                                            format = videoFormat,
+                                            durationLabel = "${videoDuration}s",
+                                            bpmNote = j.optString("bpmNote", "Dynamic Pacing"),
+                                            scenes = listOf(
+                                                VideoStoryboardScene(
+                                                    j.optString("scene1Time", "0:00-0:05"),
+                                                    j.optString("scene1Title", "Opening Hook"),
+                                                    j.optString("scene1Visual", "Dynamic close-up"),
+                                                    j.optString("scene1Vo", "")
+                                                ),
+                                                VideoStoryboardScene(
+                                                    j.optString("scene2Time", "0:05-0:22"),
+                                                    j.optString("scene2Title", "Value Breakdown"),
+                                                    j.optString("scene2Visual", "B-roll & screen motion"),
+                                                    j.optString("scene2Vo", "")
+                                                ),
+                                                VideoStoryboardScene(
+                                                    j.optString("scene3Time", "0:22-${videoDuration}s"),
+                                                    j.optString("scene3Title", "Closing CTA"),
+                                                    j.optString("scene3Visual", "Bold end card"),
+                                                    j.optString("scene3Vo", "")
+                                                )
+                                            ),
+                                            hashtags = j.optString("hashtags", "#03GlobalASI #Reels #AI")
+                                        )
+                                    } catch (e: CancellationException) {
+                                        if (e !is TimeoutCancellationException) throw e
+                                        videoError = GeminiMultiTaskEngine.formatReadableError(e)
+                                    } catch (t: Throwable) {
+                                        videoError = GeminiMultiTaskEngine.formatReadableError(t)
+                                    } finally {
+                                        isGeneratingVideo = false
+                                    }
+                                }
                             },
+                            enabled = !isGeneratingVideo,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("generate_ai_video_storyboard_button"),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6), contentColor = Color.White),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Default.VideoCameraBack, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("GENERATE AI VIDEO SCRIPT & SCENES", fontWeight = FontWeight.Bold)
+                            if (isGeneratingVideo) {
+                                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("WRITING LIVE STORYBOARD...", fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(Icons.Default.VideoCameraBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("GENERATE AI VIDEO SCRIPT & SCENES", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        videoError?.let { err ->
+                            Text("⚠️ $err", color = CyberRed, fontSize = 11.5.sp)
                         }
 
                         storyboard?.let { sb ->
@@ -328,7 +501,7 @@ fun MasterAiMediaGeneratorDialog(
                                     .padding(12.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("${sb.format} • ${sb.durationLabel} • ${sb.bpmNote}", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("${sb.title} • ${sb.format} • ${sb.durationLabel} • ${sb.bpmNote}", color = CyberCyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     sb.scenes.forEach { scene ->
                                         Column(
                                             modifier = Modifier
@@ -385,15 +558,14 @@ fun MasterPromptGeneratorDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var category by remember { mutableStateOf("AI Image") }
     var topic by remember { mutableStateOf("Royal Futuristic 03 Hologram Studio") }
     var style by remember { mutableStateOf("8K Photorealistic") }
     var detailed by remember { mutableStateOf(true) }
+    var isGenerating by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<MasterPromptResult?>(null) }
-
-    LaunchedEffect(Unit) {
-        result = MasterToolsEngine.generateMasterPrompt(category, topic, style, detailed)
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -421,7 +593,7 @@ fun MasterPromptGeneratorDialog(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("03 AI Prompt Generator", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Pro Prompt Architect • Video, Image, Code & Ads", color = CyberCyan, fontSize = 10.5.sp)
+                            Text("Gemini Prompt Architect • Video, Image, Code & Ads", color = CyberCyan, fontSize = 10.5.sp)
                         }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_prompt_gen_dialog")) {
@@ -479,16 +651,56 @@ fun MasterPromptGeneratorDialog(
 
                     Button(
                         onClick = {
+                            val cleanTopic = topic.trim()
+                            if (cleanTopic.isEmpty()) {
+                                Toast.makeText(context, "Enter a topic first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             CyberSoundEngine.playQuantumPulse(context)
-                            result = MasterToolsEngine.generateMasterPrompt(category, topic, style, detailed)
+                            scope.launch {
+                                isGenerating = true
+                                errorMsg = null
+                                try {
+                                    val jsonStr = GeminiMultiTaskEngine.generateStructuredJson(
+                                        systemInstruction = "You are a Senior Prompt Engineer. Craft an optimized, rich mega-prompt and matching negative prompt tailored precisely to the requested category, style, and detail level.",
+                                        prompt = "Category: $category\nTopic: $cleanTopic\nStyle: $style\nDetail Level: ${if (detailed) "Deep Cinematic Mega-Prompt" else "Concise Direct Prompt"}",
+                                        responseSchema = masterPromptSchema,
+                                        maxTokens = 1536
+                                    )
+                                    val j = JSONObject(jsonStr)
+                                    result = MasterPromptResult(
+                                        masterPrompt = j.optString("masterPrompt").ifBlank { cleanTopic },
+                                        negativePrompt = j.optString("negativePrompt", "blur, watermark, distortion, low detail"),
+                                        executionParams = j.optString("executionParams", "$category • $style")
+                                    )
+                                } catch (e: CancellationException) {
+                                    if (e !is TimeoutCancellationException) throw e
+                                    errorMsg = GeminiMultiTaskEngine.formatReadableError(e)
+                                } catch (t: Throwable) {
+                                    errorMsg = GeminiMultiTaskEngine.formatReadableError(t)
+                                } finally {
+                                    isGenerating = false
+                                }
+                            }
                         },
+                        enabled = !isGenerating,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("build_master_prompt_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("GENERATE MASTER PROMPT", fontWeight = FontWeight.Bold)
+                        if (isGenerating) {
+                            CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("ENGINEERS SYNTHESIZING...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("GENERATE MASTER PROMPT", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    errorMsg?.let { err ->
+                        Text("⚠️ $err", color = CyberRed, fontSize = 11.5.sp)
                     }
 
                     result?.let { res ->
@@ -520,8 +732,7 @@ fun MasterPromptGeneratorDialog(
                                             onSendToMediaGenerator(res.masterPrompt)
                                         } else {
                                             onDismiss()
-                                            viewModel.sendMessage(res.masterPrompt)
-                                            viewModel.setTab(NavigationTab.ASI_BOT)
+                                            viewModel.launchBotWithPreset(res.masterPrompt, autoSend = true)
                                         }
                                     },
                                     modifier = Modifier.weight(1f).height(48.dp).testTag("use_generated_prompt_button"),

@@ -30,6 +30,7 @@
 -keep class com.google.firebase.ai.** { *; }
 -keep class com.google.firebase.appcheck.** { *; }
 -keep class com.example.ai.** { *; }
+-keep class com.example.engine.** { *; }
 -keep class com.example.billing.** { *; }
 
 # Kotlinx Serialization & Ktor (used by Firebase AI Live WebSocket & JSON payloads)

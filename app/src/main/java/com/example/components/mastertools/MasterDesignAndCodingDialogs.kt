@@ -8,7 +8,6 @@ import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -33,7 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ai.GeminiMultiTaskEngine
+import com.example.data.AgentDeliverable
 import com.example.data.FactoryData
+import com.example.engine.AiAgentEngine
 import com.example.ui.theme.*
 import com.example.util.AiCodeResult
 import com.example.util.CyberSoundEngine
@@ -41,9 +42,38 @@ import com.example.util.MasterToolsEngine
 import com.example.util.PhotoEnhancerEngine
 import com.example.viewmodel.AsiViewModel
 import com.example.viewmodel.NavigationTab
+import com.google.firebase.ai.type.Schema
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val designCopySchema: Schema by lazy {
+    Schema.obj(
+        mapOf(
+            "headline" to Schema.string("Short punchy high-CTR headline max 6 words"),
+            "subheadline" to Schema.string("Supporting offer or value line max 10 words"),
+            "brandTag" to Schema.string("Short 2-3 word badge text")
+        )
+    )
+}
+
+private val codingSchema: Schema by lazy {
+    Schema.obj(
+        mapOf(
+            "fileName" to Schema.string("Clean filename with appropriate extension e.g. FeatureCard.kt, script.py, query.sql"),
+            "code" to Schema.string("Complete clean production-ready source code implementing the requirement"),
+            "check1" to Schema.string("First engineering verification point"),
+            "check2" to Schema.string("Second engineering verification point"),
+            "check3" to Schema.string("Third engineering verification point")
+        )
+    )
+}
 
 private fun copyCodeText(context: Context, label: String, text: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -233,10 +263,11 @@ fun MasterGraphicDesignStudioDialog(
 
     var templateType by remember { mutableStateOf("YouTube Thumbnail") }
     var headline by remember { mutableStateOf("03 GLOBAL ASI POWERHOUSE") }
-    var subheadline by remember { mutableStateOf("25+ Smart AI Creator & Business Tools") }
+    var subheadline by remember { mutableStateOf("Smart AI Creator & Business Tools") }
     var brandTag by remember { mutableStateOf("03 GLOBAL ASI") }
     var paletteName by remember { mutableStateOf("Crimson Red & Gold") }
     var showShapes by remember { mutableStateOf(true) }
+    var isAiWritingCopy by remember { mutableStateOf(false) }
     var designBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(templateType, headline, subheadline, brandTag, paletteName, showShapes) {
@@ -271,7 +302,7 @@ fun MasterGraphicDesignStudioDialog(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("03 AI Graphic Design Studio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Thumbnails, Posters, Logos & Ad Banners", color = CyberYellow, fontSize = 10.5.sp)
+                            Text("Thumbnails, Posters, Logos & AI Copywriter", color = CyberYellow, fontSize = 10.5.sp)
                         }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_graphic_design_dialog")) {
@@ -319,6 +350,47 @@ fun MasterGraphicDesignStudioDialog(
                     ) {
                         listOf("Crimson Red & Gold", "Cyber Cyan & Navy", "Emerald & Dark", "Royal Purple", "Clean Studio").forEach { pal ->
                             FilterChip(selected = paletteName == pal, onClick = { paletteName = pal }, label = { Text(pal, fontSize = 11.sp) })
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            CyberSoundEngine.playQuantumPulse(context)
+                            scope.launch {
+                                isAiWritingCopy = true
+                                try {
+                                    val jsonStr = GeminiMultiTaskEngine.generateStructuredJson(
+                                        systemInstruction = "You are a Senior Brand Copywriter. Write punchy high-CTR graphic banner copy tailored to the template type and seed topic.",
+                                        prompt = "Template: $templateType\nSeed Headline: $headline\nSeed Offer: $subheadline",
+                                        responseSchema = designCopySchema,
+                                        maxTokens = 512
+                                    )
+                                    val j = JSONObject(jsonStr)
+                                    headline = j.optString("headline").ifBlank { headline }
+                                    subheadline = j.optString("subheadline").ifBlank { subheadline }
+                                    brandTag = j.optString("brandTag").ifBlank { brandTag }
+                                } catch (e: CancellationException) {
+                                    if (e !is TimeoutCancellationException) throw e
+                                    Toast.makeText(context, GeminiMultiTaskEngine.formatReadableError(e), Toast.LENGTH_LONG).show()
+                                } catch (t: Throwable) {
+                                    Toast.makeText(context, GeminiMultiTaskEngine.formatReadableError(t), Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isAiWritingCopy = false
+                                }
+                            }
+                        },
+                        enabled = !isAiWritingCopy,
+                        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("ai_design_copywriter_button"),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = CyberCyan)
+                    ) {
+                        if (isAiWritingCopy) {
+                            CircularProgressIndicator(color = CyberCyan, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("AI Writing Punchy Headlines...", fontSize = 12.sp)
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("✨ AI Copywriter: Upgrade Headline & Offer", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -398,13 +470,12 @@ fun MasterAiCodingStudioDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var language by remember { mutableStateOf("Kotlin (Compose)") }
     var requirement by remember { mutableStateOf("Interactive Feature Card with Action Button") }
+    var isGenerating by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
     var codeResult by remember { mutableStateOf<AiCodeResult?>(null) }
-
-    LaunchedEffect(Unit) {
-        codeResult = MasterToolsEngine.generateAiCodeSolution(language, requirement)
-    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -432,7 +503,7 @@ fun MasterAiCodingStudioDialog(
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text("03 AI Coding Studio", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Kotlin, Python, HTML/JS, Node & SQL Code Builder", color = Color(0xFFC4B5FD), fontSize = 10.5.sp)
+                            Text("Gemini Production Code Builder & Exporter", color = Color(0xFFC4B5FD), fontSize = 10.5.sp)
                         }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_ai_coding_dialog")) {
@@ -466,16 +537,61 @@ fun MasterAiCodingStudioDialog(
 
                     Button(
                         onClick = {
+                            val req = requirement.trim()
+                            if (req.isEmpty()) {
+                                Toast.makeText(context, "Describe the code requirement first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             CyberSoundEngine.playQuantumPulse(context)
-                            codeResult = MasterToolsEngine.generateAiCodeSolution(language, requirement)
+                            scope.launch {
+                                isGenerating = true
+                                errorMsg = null
+                                try {
+                                    val jsonStr = GeminiMultiTaskEngine.generateStructuredJson(
+                                        systemInstruction = "You are a Principal Software Engineer. Write clean, idiomatic, runnable production source code in the exact language requested with zero placeholders.",
+                                        prompt = "Target Language: $language\nRequirement: $req",
+                                        responseSchema = codingSchema,
+                                        maxTokens = 4096
+                                    )
+                                    val j = JSONObject(jsonStr)
+                                    codeResult = AiCodeResult(
+                                        language = language,
+                                        fileName = j.optString("fileName").ifBlank { "Solution.txt" },
+                                        code = j.optString("code").ifBlank { "// Empty response" },
+                                        checklist = listOf(
+                                            j.optString("check1", "Syntactically complete"),
+                                            j.optString("check2", "Zero stub placeholders"),
+                                            j.optString("check3", "Ready for export")
+                                        ).filter { it.isNotBlank() }
+                                    )
+                                } catch (e: CancellationException) {
+                                    if (e !is TimeoutCancellationException) throw e
+                                    errorMsg = GeminiMultiTaskEngine.formatReadableError(e)
+                                } catch (t: Throwable) {
+                                    errorMsg = GeminiMultiTaskEngine.formatReadableError(t)
+                                } finally {
+                                    isGenerating = false
+                                }
+                            }
                         },
+                        enabled = !isGenerating,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("generate_ai_code_button"),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED), contentColor = Color.White),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("GENERATE CLEAN CODE", fontWeight = FontWeight.Bold)
+                        if (isGenerating) {
+                            CircularProgressIndicator(color = Color.White, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("WRITING CLEAN CODE...", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("GENERATE CLEAN CODE", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    errorMsg?.let { err ->
+                        Text("⚠️ $err", color = CyberRed, fontSize = 11.5.sp)
                     }
 
                     codeResult?.let { res ->
@@ -517,8 +633,33 @@ fun MasterAiCodingStudioDialog(
                                     modifier = Modifier.weight(1f).height(48.dp)
                                 ) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy Code", fontSize = 12.sp)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Copy", fontSize = 11.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val now = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+                                            val del = AgentDeliverable(
+                                                id = "code_${System.currentTimeMillis()}",
+                                                title = res.fileName,
+                                                fileName = res.fileName,
+                                                fileExtension = res.fileName.substringAfterLast('.', "txt"),
+                                                contentType = "text/plain",
+                                                rawContent = res.code,
+                                                summary = "Generated ${res.language} code",
+                                                metrics = mapOf("Language" to res.language),
+                                                timestamp = now
+                                            )
+                                            val ok = AiAgentEngine.saveDeliverableToDevice(context, del)
+                                            Toast.makeText(context, if (ok) "✅ Saved ${res.fileName} to Downloads!" else "Save failed", Toast.LENGTH_SHORT).show()
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Save File", fontSize = 11.5.sp)
                                 }
                                 Button(
                                     onClick = {
@@ -526,10 +667,10 @@ fun MasterAiCodingStudioDialog(
                                         viewModel.setAgentGoalInput("Build ${res.language}: $requirement")
                                         viewModel.setTab(NavigationTab.AI_AGENT)
                                     },
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("open_ai_agent_from_coding"),
+                                    modifier = Modifier.weight(1.1f).height(48.dp).testTag("open_ai_agent_from_coding"),
                                     colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
                                 ) {
-                                    Text("Full Agent IDE →", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Agent IDE →", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }

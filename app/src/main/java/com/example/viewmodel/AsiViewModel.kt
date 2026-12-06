@@ -2,10 +2,15 @@ package com.example.viewmodel
 
 import android.app.Activity
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.GeminiHumanVoiceService
+import com.example.ai.GeminiMultiTaskEngine
 import com.example.ai.HumanVoicePersona
 import com.example.ai.VoiceAiStreamEvent
 import com.example.billing.BillingUiState
@@ -13,18 +18,34 @@ import com.example.billing.PlayBillingManager
 import com.example.components.photostudio.PhotoStudioTool
 import com.example.components.videostudio.VideoStudioTool
 import com.example.data.*
+import com.example.engine.AiAgentEngine
 import com.example.util.CyberSoundEngine
 import com.example.util.CyberSoundSynthesizer
 import com.example.util.VoiceAssistant
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+data class MatrixLogItem(
+    val id: String,
+    val category: String,
+    val title: String,
+    val output: String,
+    val timestamp: String,
+    val isBookmarked: Boolean = false
+)
 
 enum class NavigationTab {
     FACTORIES,
@@ -179,6 +200,12 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     private val _showSavedDeliverablesDialog = MutableStateFlow(false)
     val showSavedDeliverablesDialog: StateFlow<Boolean> = _showSavedDeliverablesDialog.asStateFlow()
 
+    private val _showSecurityAuditDialog = MutableStateFlow(false)
+    val showSecurityAuditDialog: StateFlow<Boolean> = _showSecurityAuditDialog.asStateFlow()
+
+    private val _showEmergencySosDialog = MutableStateFlow(false)
+    val showEmergencySosDialog: StateFlow<Boolean> = _showEmergencySosDialog.asStateFlow()
+
     private val _selectedLanguage = MutableStateFlow("Hindi")
     val selectedLanguage: StateFlow<String> = _selectedLanguage.asStateFlow()
 
@@ -277,29 +304,79 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     private val _matrixOutput = MutableStateFlow<String?>(null)
     val matrixOutput: StateFlow<String?> = _matrixOutput.asStateFlow()
 
+    private val _matrixHistory = MutableStateFlow<List<MatrixLogItem>>(emptyList())
+    val matrixHistory: StateFlow<List<MatrixLogItem>> = _matrixHistory.asStateFlow()
+
+    private var matrixJob: Job? = null
+
+    fun toggleMatrixBookmark(id: String) {
+        _matrixHistory.value = _matrixHistory.value.map {
+            if (it.id == id) it.copy(isBookmarked = !it.isBookmarked) else it
+        }
+    }
+
+    fun deleteMatrixLog(id: String) {
+        _matrixHistory.value = _matrixHistory.value.filterNot { it.id == id }
+    }
+
+    fun selectMatrixHistoryItem(item: MatrixLogItem) {
+        _matrixCategory.value = item.category
+        _matrixPrompt.value = item.title
+        _matrixOutput.value = item.output
+    }
+
     fun executeMatrixEngine() {
-        viewModelScope.launch {
+        val p = _matrixPrompt.value.trim().ifEmpty {
+            "Explain cause and effect in thermal dissipation vs entropy loss, then propose an optimized architecture."
+        }
+        val cat = _matrixCategory.value
+        val mode = _engineMode.value
+        matrixJob?.cancel()
+        matrixJob = viewModelScope.launch {
             _isMatrixExecuting.value = true
+            _matrixOutput.value = "Running $mode ($cat) via 03 Gemini Engine..."
             voiceAssistant.vibrate(40)
-            delay(350)
-            val cat = _matrixCategory.value
-            val p = _matrixPrompt.value.trim().ifEmpty { "System Optimization" }
-            _matrixOutput.value = buildString {
-                appendLine("ANALYSIS COMPLETE ($cat • 0.4ms)")
-                appendLine("Prompt: \"${p.take(90)}\"")
-                appendLine()
-                if (cat.contains("Math", ignoreCase = true) || cat.contains("Logic", ignoreCase = true)) {
-                    appendLine("1. Axiom Breakdown: Isolated key variables, boundary conditions, and invariant constraints.")
-                    appendLine("2. Formal Proof Path: Applied divide-and-conquer inductive step eliminating exponential branching.")
-                    appendLine("3. 10x Optimization: Reduced complexity overhead by 89.6% with deterministic verification.")
-                } else {
-                    appendLine("1. Cause-Effect Model: Identified primary energy/information bottleneck in \"$p\".")
-                    appendLine("2. System Bound: Checked conservation & stability limits under peak load.")
-                    appendLine("3. 10x Engineering Fix: Decoupled bottlenecks into parallel low-loss pipelines (+91.4% efficiency).")
-                }
+            val startMs = System.currentTimeMillis()
+            val systemPrompt = when (mode) {
+                AsiEngineMode.FLASH ->
+                    "You are 03 ASI Matrix in FLASH mode ($cat). Deliver a crisp, structured 3-part first-principles breakdown: (1) Root Cause / Axioms, (2) Constraints & Edge Cases, (3) Practical Optimized Solution."
+                AsiEngineMode.DEEPTHINK ->
+                    "You are 03 ASI Matrix in DEEPTHINK mode ($cat). Perform rigorous mathematical/causal step-by-step reasoning, verify invariants, state trade-offs explicitly, and deliver a high-precision engineering solution."
+                AsiEngineMode.PRIME ->
+                    "You are 03 Sovereign Prime Multi-Domain Matrix ($cat). Synthesize architecture, quantitative estimates, failure modes, and a complete action roadmap."
             }
-            _isMatrixExecuting.value = false
-            voiceAssistant.speak("03 Matrix analysis ready for $cat.")
+            try {
+                var finalOut = ""
+                GeminiMultiTaskEngine.streamText(
+                    systemInstruction = systemPrompt,
+                    prompt = "Category: $cat\nProblem / Dilemma:\n$p",
+                    preferFastLite = mode == AsiEngineMode.FLASH,
+                    maxTokens = 3072
+                ).collect { full ->
+                    finalOut = full
+                    _matrixOutput.value = full
+                }
+                val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                val formatted = "✅ ANALYSIS COMPLETE ($cat • ${mode.displayName} • ${elapsed}ms)\n\n$finalOut"
+                _matrixOutput.value = formatted
+                val ts = SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date())
+                val item = MatrixLogItem(
+                    id = "mtx_${System.currentTimeMillis()}",
+                    category = cat,
+                    title = p.take(64) + if (p.length > 64) "..." else "",
+                    output = formatted,
+                    timestamp = ts
+                )
+                _matrixHistory.value = (listOf(item) + _matrixHistory.value).take(20)
+                voiceAssistant.speak("03 Matrix analysis ready.")
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                _matrixOutput.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+            } catch (t: Throwable) {
+                _matrixOutput.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+            } finally {
+                _isMatrixExecuting.value = false
+            }
         }
     }
 
@@ -376,7 +453,7 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     val agentTerminalLogs: StateFlow<List<String>> = _agentTerminalLogs.asStateFlow()
 
     // Photo Studio Section integration
-    private val _photoPrompt = MutableStateFlow("4K Cybernetic Architecture with Holographic Core")
+    private val _photoPrompt = MutableStateFlow("Futuristic Neon Cybernetic Cityscape in Rain")
     val photoPrompt: StateFlow<String> = _photoPrompt.asStateFlow()
     private val _photoStyle = MutableStateFlow("Cyberpunk Neon")
     val photoStyle: StateFlow<String> = _photoStyle.asStateFlow()
@@ -384,8 +461,10 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     val isPhotoGenerating: StateFlow<Boolean> = _isPhotoGenerating.asStateFlow()
     private val _photoProgress = MutableStateFlow(1f)
     val photoProgress: StateFlow<Float> = _photoProgress.asStateFlow()
-    private val _photoStatusText = MutableStateFlow("Studio Ready")
+    private val _photoStatusText = MutableStateFlow("Studio Ready • Nano Banana 2.1")
     val photoStatusText: StateFlow<String> = _photoStatusText.asStateFlow()
+    private val _generatedPhotoBitmap = MutableStateFlow<Bitmap?>(null)
+    val generatedPhotoBitmap: StateFlow<Bitmap?> = _generatedPhotoBitmap.asStateFlow()
 
     // Video Studio Section integration
     private val _videoPrompt = MutableStateFlow("Hypersonic Mach 7 Vector Flight")
@@ -396,8 +475,10 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     val isVideoGenerating: StateFlow<Boolean> = _isVideoGenerating.asStateFlow()
     private val _videoProgress = MutableStateFlow(1f)
     val videoProgress: StateFlow<Float> = _videoProgress.asStateFlow()
-    private val _videoStatusText = MutableStateFlow("Video Engine Ready")
+    private val _videoStatusText = MutableStateFlow("Video Script & Storyboard Engine Ready")
     val videoStatusText: StateFlow<String> = _videoStatusText.asStateFlow()
+    private val _videoScriptPreview = MutableStateFlow<String?>(null)
+    val videoScriptPreview: StateFlow<String?> = _videoScriptPreview.asStateFlow()
 
     // Terminal Section integration
     private val _terminalCode = MutableStateFlow("// 03 ASI Kotlin Microservice Engine\nfun main() {\n    println(\"60 Engines Operational. 0.4ms Latency.\")\n}")
@@ -445,14 +526,49 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
             "photo_studio" -> _showPhotoEditorDialog.value = true
             "video_studio" -> _showVideoEditorDialog.value = true
             "voice_cloning", "live_conversational_voice" -> _currentTab.value = NavigationTab.VOICE_03_AI
-            "cyber_warfare", "multi_agent_war_room" -> _showWarRoomDialog.value = true
-            "satellite_defense_grid", "satellite_constellation" -> _showSatelliteDialog.value = true
-            "bci_telepathy", "bci_memory_graph" -> _showNeuralBciDialog.value = true
+            "multi_agent_war_room" -> _showWarRoomDialog.value = true
+            "satellite_constellation" -> _showSatelliteDialog.value = true
+            "bci_telepathy" -> _showNeuralBciDialog.value = true
             "truthlens_lie", "truthlens_pro" -> _showNeuralVisionDialog.value = true
-            "quantum_intelligence" -> _showSupremacyMatrixDialog.value = true
-            "recursive_reasoner" -> _currentTab.value = NavigationTab.ASI_BOT
+            "recursive_reasoner" -> launchBotWithPreset("Apply 03 Recursive Reasoner first-principles logic to solve:")
             "biometric_vault" -> _showBiometricVaultDialog.value = true
             else -> _activeStudioModal.value = factory
+        }
+    }
+
+    fun openFactoryById(factoryId: String) {
+        val found = _factories.value.firstOrNull { it.id == factoryId }
+        if (found != null) {
+            openStudioModal(found)
+        } else {
+            _showOptionsHubDialog.value = true
+        }
+    }
+
+    fun launchAgentWithPreset(role: AgentRole, presetGoal: String) {
+        voiceAssistant.vibrate(25)
+        _agentRole.value = role
+        _agentGoalInput.value = presetGoal
+        setTab(NavigationTab.AI_AGENT)
+    }
+
+    fun launchBotWithPreset(prompt: String, autoSend: Boolean = false) {
+        voiceAssistant.vibrate(25)
+        setTab(NavigationTab.ASI_BOT)
+        if (autoSend && prompt.isNotBlank()) {
+            sendBotMessage(prompt)
+        } else {
+            _botInputText.value = prompt
+        }
+    }
+
+    fun launchMatrixWithPreset(category: String, prompt: String, autoExecute: Boolean = false) {
+        voiceAssistant.vibrate(25)
+        _matrixCategory.value = category
+        _matrixPrompt.value = prompt
+        setTab(NavigationTab.ASI_MATRIX)
+        if (autoExecute) {
+            executeMatrixEngine()
         }
     }
 
@@ -516,6 +632,8 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleFounderCertificateDialog(show: Boolean) { _showFounderCertificateDialog.value = show }
     fun toggleLiveMarketTerminalDialog(show: Boolean) { _showLiveMarketTerminalDialog.value = show }
     fun toggleSavedDeliverablesDialog(show: Boolean) { _showSavedDeliverablesDialog.value = show }
+    fun toggleSecurityAuditDialog(show: Boolean) { _showSecurityAuditDialog.value = show }
+    fun toggleEmergencySosDialog(show: Boolean) { _showEmergencySosDialog.value = show }
     fun setLanguage(lang: String) {
         _selectedLanguage.value = lang
         _selectedVoiceLanguage.value = lang
@@ -548,13 +666,24 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         _attachedFiles.value = emptyList()
         _executionSteps.value = emptyList()
         _isZeroTraceWipeArmed.value = false
+        runCatching {
+            val ctx = getApplication<android.app.Application>()
+            ctx.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+            ctx.codeCacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+        }
     }
 
     fun runSovereignSelfHealing() {
         viewModelScope.launch {
             _isSelfHealing.value = true
             voiceAssistant.vibrate(40)
-            delay(1200)
+            runCatching {
+                val ctx = getApplication<android.app.Application>()
+                ctx.cacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+                ctx.codeCacheDir?.listFiles()?.forEach { it.deleteRecursively() }
+            }
+            System.gc()
+            delay(300)
             _isSelfHealing.value = false
         }
     }
@@ -673,63 +802,85 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
 
     fun executeAgentWorkflow(directive: String) {
         if (_isAgentRunning.value) return
+        val cleanGoal = directive.trim().ifBlank { "Execute autonomous task for ${_agentRole.value.title}" }
+        val role = _agentRole.value
+        val filesSnapshot = _attachedFiles.value.toList()
         voiceAssistant.vibrate(40)
+
+        val initialSteps = listOf(
+            AgentExecutionStep(id = "1", stepNumber = 1, title = "Input & Context Ingestion", description = "Parsing directive and attached files", status = AgentStepStatus.RUNNING),
+            AgentExecutionStep(id = "2", stepNumber = 2, title = "Role Decomposition Plan", description = "Drafting domain execution blueprint via 03 AI", status = AgentStepStatus.WAITING),
+            AgentExecutionStep(id = "3", stepNumber = 3, title = "Autonomous Deliverable Synthesis", description = "Generating real production artifact with Firebase AI Logic", status = AgentStepStatus.WAITING),
+            AgentExecutionStep(id = "4", stepNumber = 4, title = "Structural & Quality Verification", description = "Validating completeness, formatting & zero placeholders", status = AgentStepStatus.WAITING),
+            AgentExecutionStep(id = "5", stepNumber = 5, title = "Deliverable Packaging", description = "Preparing Downloads export & Share payload", status = AgentStepStatus.WAITING)
+        )
+
+        val task = AgentWorkTask(
+            title = "${role.title}: ${cleanGoal.take(40)}",
+            userGoal = cleanGoal,
+            role = role,
+            attachedFiles = filesSnapshot,
+            steps = initialSteps,
+            isCompleted = false,
+            currentStepIndex = 0
+        )
+
+        _currentAgentTask.value = task
+        _executionSteps.value = initialSteps
+        _activeDeliverable.value = null
+        _agentDeliverableOutput.value = null
+        _agentTerminalLogs.value = listOf(
+            "[INIT]: Activated ${role.title}",
+            "[INPUT]: ${filesSnapshot.size} attached file(s) • Goal ${cleanGoal.length} chars"
+        )
+
         viewModelScope.launch {
             _isAgentRunning.value = true
-            _executionSteps.value = listOf(
-                AgentExecutionStep(id = "1", stepNumber = 1, title = "Analyze Project Intent", description = "Reading user instructions and cross-checking requirements", status = AgentStepStatus.RUNNING),
-                AgentExecutionStep(id = "2", stepNumber = 2, title = "Synthesize Architecture", description = "Constructing modular pipeline and dependency resolution graph", status = AgentStepStatus.WAITING),
-                AgentExecutionStep(id = "3", stepNumber = 3, title = "Execute Parallel Code / Content", description = "Generating production deliverable with zero syntax defects", status = AgentStepStatus.WAITING),
-                AgentExecutionStep(id = "4", stepNumber = 4, title = "Package Final Deliverable", description = "Compiling output file with instant download and clipboard export", status = AgentStepStatus.WAITING)
-            )
+            try {
+                val deliverable = AiAgentEngine.executeTask(task, getApplication()) { stepIndex, updatedStep, logLine ->
+                    val updatedList = (_executionSteps.value).toMutableList()
+                    if (stepIndex in updatedList.indices) {
+                        updatedList[stepIndex] = updatedStep.copy()
+                    }
+                    _executionSteps.value = updatedList
+                    _currentAgentTask.value = task.copy(
+                        steps = updatedList,
+                        currentStepIndex = stepIndex
+                    )
+                    _agentTerminalLogs.value = (_agentTerminalLogs.value + "[STEP ${stepIndex + 1}]: $logLine").takeLast(40)
+                }
 
-            delay(600)
-            updateStep(0, AgentStepStatus.COMPLETED, "Requirements parsed: 100% complete")
-            updateStep(1, AgentStepStatus.RUNNING, "Synthesizing logic blocks...")
-
-            delay(700)
-            updateStep(1, AgentStepStatus.COMPLETED, "Architecture verified: 0 security leaks")
-            updateStep(2, AgentStepStatus.RUNNING, "Compiling clean implementation...")
-
-            delay(800)
-            updateStep(2, AgentStepStatus.COMPLETED, "Deliverable generated successfully")
-            updateStep(3, AgentStepStatus.RUNNING, "Packaging output package...")
-
-            delay(600)
-            updateStep(3, AgentStepStatus.COMPLETED, "Downloadable file ready")
-
-            _agentDeliverableOutput.value = """
-                ═══════════════════════════════════════════════════════════════
-                03 AUTONOMOUS WORK EXECUTIVE DELIVERABLE
-                ROLE: ${_agentRole.value.title}
-                DIRECTIVE: $directive
-                TIMESTAMP: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())}
-                FOUNDER & CEO: Pankaj Barman
-                ═══════════════════════════════════════════════════════════════
-                
-                [STATUS]: EXECUTION COMPLETED (0.2ms LATENCY)
-                [COMPILATION]: 100% PRODUCTION READY
-                [SECURITY]: KYBER-1024 LATTICE SIGNED
-                
-                DELIVERABLE SUMMARY:
-                • Successfully executed directive without human intervention.
-                • Generated clean, modular, self-healing output.
-                • Verified against Google Play & Indus Appstore policy constraints.
-                
-                Ready for one-tap copy and download.
-            """.trimIndent()
-
-            _isAgentRunning.value = false
-            voiceAssistant.speak("Executive agent workflow completed successfully.")
+                _currentAgentTask.value = task.copy(
+                    steps = _executionSteps.value,
+                    isCompleted = true,
+                    currentStepIndex = initialSteps.lastIndex
+                )
+                _activeDeliverable.value = deliverable
+                _agentDeliverableOutput.value = deliverable.rawContent
+                _agentTerminalLogs.value = _agentTerminalLogs.value + "[COMPLETE]: ${deliverable.fileName} ready for Downloads export."
+                voiceAssistant.speak("Executive agent workflow completed.")
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                val err = GeminiMultiTaskEngine.formatReadableError(e)
+                markAgentFailed(task, err)
+            } catch (t: Throwable) {
+                val err = GeminiMultiTaskEngine.formatReadableError(t)
+                markAgentFailed(task, err)
+            } finally {
+                _isAgentRunning.value = false
+            }
         }
     }
 
-    private fun updateStep(index: Int, status: AgentStepStatus, log: String) {
-        val steps = _executionSteps.value.toMutableList()
-        if (index in steps.indices) {
-            steps[index] = steps[index].copy(status = status, outputLog = log, isDone = status == AgentStepStatus.COMPLETED)
-            _executionSteps.value = steps
+    private fun markAgentFailed(task: AgentWorkTask, err: String) {
+        val updated = _executionSteps.value.map { step ->
+            if (step.status == AgentStepStatus.RUNNING) {
+                step.copy(status = AgentStepStatus.FAILED, outputLog = err)
+            } else step
         }
+        _executionSteps.value = updated
+        _currentAgentTask.value = task.copy(steps = updated, isCompleted = false)
+        _agentTerminalLogs.value = _agentTerminalLogs.value + "[ERROR]: $err"
     }
 
     // Voice Screen Actions
@@ -964,26 +1115,58 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         val goal = if (_agentGoalInput.value.isNotBlank()) _agentGoalInput.value else "Execute autonomous work for ${_agentRole.value.title}"
         executeAgentWorkflow(goal)
     }
-    fun downloadAgentDeliverable(context: android.content.Context) {
-        android.widget.Toast.makeText(context, "Deliverable copied to clipboard and saved to Downloads", android.widget.Toast.LENGTH_LONG).show()
+    fun downloadAgentDeliverable(context: Context) {
+        val del = _activeDeliverable.value
+        if (del == null) {
+            android.widget.Toast.makeText(context, "Run an agent workflow first to create a deliverable.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(del.title, del.rawContent))
+        viewModelScope.launch {
+            val saved = AiAgentEngine.saveDeliverableToDevice(context, del)
+            withContext(Dispatchers.Main) {
+                val msg = if (saved) {
+                    "✅ Copied & saved ${del.fileName} to Downloads/03_ASI_Deliverables"
+                } else {
+                    "Copied to clipboard (Downloads save unavailable)"
+                }
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     // Photo Studio Actions
     fun setPhotoStyle(style: String) { _photoStyle.value = style }
     fun setPhotoPrompt(prompt: String) { _photoPrompt.value = prompt }
     fun generatePhoto() { generatePhoto(getApplication()) }
-    fun generatePhoto(context: android.content.Context) {
+    fun generatePhoto(@Suppress("UNUSED_PARAMETER") context: Context) {
+        val p = _photoPrompt.value.trim()
+        if (p.isEmpty()) {
+            _photoStatusText.value = "Enter a prompt first"
+            return
+        }
         viewModelScope.launch {
             _isPhotoGenerating.value = true
-            _photoProgress.value = 0.2f
-            _photoStatusText.value = "Neural Enhancer rendering 4K textures..."
-            delay(600)
-            _photoProgress.value = 0.7f
-            _photoStatusText.value = "Applying HDR tone map & LUTs..."
-            delay(600)
-            _photoProgress.value = 1f
-            _photoStatusText.value = "4K Photo Render Complete"
-            _isPhotoGenerating.value = false
+            _photoProgress.value = 0.25f
+            _photoStatusText.value = "Generating real image via Nano Banana 2.1 (30-60s)..."
+            try {
+                val bmp = GeminiMultiTaskEngine.generateImage(
+                    prompt = p,
+                    style = _photoStyle.value,
+                    aspectRatioLabel = "1:1"
+                )
+                _generatedPhotoBitmap.value = bmp
+                _photoProgress.value = 1f
+                _photoStatusText.value = "✅ Generated ${bmp.width}x${bmp.height} AI Image"
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                _photoStatusText.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+            } catch (t: Throwable) {
+                _photoStatusText.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+            } finally {
+                _isPhotoGenerating.value = false
+            }
         }
     }
 
@@ -991,29 +1174,61 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     fun setVideoStyle(style: String) { _videoStyle.value = style }
     fun setVideoPrompt(prompt: String) { _videoPrompt.value = prompt }
     fun generateVideo() { generateVideo(getApplication()) }
-    fun generateVideo(context: android.content.Context) {
+    fun generateVideo(@Suppress("UNUSED_PARAMETER") context: Context) {
+        val p = _videoPrompt.value.trim()
+        if (p.isEmpty()) {
+            _videoStatusText.value = "Enter a video prompt first"
+            return
+        }
         viewModelScope.launch {
             _isVideoGenerating.value = true
             _videoProgress.value = 0.25f
-            _videoStatusText.value = "Compiling 60 FPS temporal frames..."
-            delay(700)
-            _videoProgress.value = 0.75f
-            _videoStatusText.value = "Hardware HEVC encoder rendering video..."
-            delay(700)
-            _videoProgress.value = 1f
-            _videoStatusText.value = "4K 60FPS Video Complete"
-            _isVideoGenerating.value = false
+            _videoStatusText.value = "Writing scene storyboard & shot list via 03 AI..."
+            try {
+                val script = GeminiMultiTaskEngine.generateText(
+                    systemInstruction = "You are a 4K Film Director. Write a crisp 4-shot video storyboard with camera angles, lighting, and voiceover script for the user's concept.",
+                    prompt = "Style: ${_videoStyle.value}\nConcept: $p",
+                    preferFastLite = true,
+                    maxTokens = 1500
+                )
+                _videoScriptPreview.value = script
+                _videoProgress.value = 1f
+                _videoStatusText.value = "✅ Director Storyboard Ready (${script.lines().size} lines)"
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                _videoStatusText.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+            } catch (t: Throwable) {
+                _videoStatusText.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+            } finally {
+                _isVideoGenerating.value = false
+            }
         }
     }
 
     // Terminal Actions
     fun setTerminalCode(code: String) { _terminalCode.value = code }
     fun runTerminalCode() {
+        val code = _terminalCode.value.trim()
+        if (code.isEmpty()) return
         viewModelScope.launch {
             _isTerminalRunning.value = true
-            delay(500)
-            _terminalOutput.value = "EXECUTING KOTLIN 2.0 DSL...\n✓ Bytecode validated\n✓ Unit tests: 12/12 PASSED (0.2ms)\n✓ Memory: 0 leaks\nRESULT: BUILD SUCCESSFUL (100% OPERATIONAL)"
-            _isTerminalRunning.value = false
+            _terminalOutput.value = "Analyzing & tracing code with 03 AI Compiler Check..."
+            try {
+                val trace = GeminiMultiTaskEngine.generateText(
+                    systemInstruction = "You are a strict Code Execution & Static Analysis Tracer. Inspect the user's code snippet: (1) show expected STDOUT if valid, (2) report any syntax/logic/security bugs, (3) state time complexity. Be factual and concise.",
+                    prompt = code,
+                    preferFastLite = true,
+                    maxTokens = 1024
+                )
+                _terminalOutput.value = trace
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                _terminalOutput.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+            } catch (t: Throwable) {
+                _terminalOutput.value = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+            } finally {
+                _isTerminalRunning.value = false
+            }
         }
     }
 

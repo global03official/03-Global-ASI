@@ -159,14 +159,14 @@ fun SovereignSubscriptionDialog(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "03 SOVEREIGN PLAY BILLING",
+                                    text = if (storeInstallInfo.isPlayBillingSupported) "03 SOVEREIGN PLAY BILLING" else "03 SOVEREIGN DIRECT UPI",
                                     color = Color(0xFFFBBF24),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 0.6.sp
                                 )
                                 Text(
-                                    text = "Founder & CEO: Pankaj Barman • Google Play Checkout",
+                                    text = "Founder: Pankaj Barman • ${storeInstallInfo.displayName}",
                                     color = Color(0xFF38BDF8),
                                     fontSize = 10.5.sp
                                 )
@@ -242,12 +242,13 @@ fun SovereignSubscriptionDialog(
                                     ) {
                                         Text(
                                             text = when {
+                                                !storeInstallInfo.isPlayBillingSupported -> "DIRECT UPI READY"
                                                 hasLiveSkus -> "PLAY SKUS LIVE"
                                                 isConnected -> "PLAY READY"
                                                 billingState.connectionState == BillingConnectionState.CONNECTING -> "CONNECTING"
-                                                else -> "SIDELOAD / OFFLINE"
+                                                else -> "DIRECT UPI READY"
                                             },
-                                            color = statusColor,
+                                            color = if (!storeInstallInfo.isPlayBillingSupported) CyberGreen else statusColor,
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -441,13 +442,17 @@ fun SovereignSubscriptionDialog(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "SKU: ${skuId ?: "-"}",
+                                            text = if (storeInstallInfo.isPlayBillingSupported) "SKU: ${skuId ?: "-"}" else "28-Day Direct UPI Access",
                                             color = Color(0xFF64748B),
                                             fontSize = 9.5.sp
                                         )
                                         Text(
-                                            text = if (isLiveOnPlay) "● Live on Google Play" else "○ Syncs on Play Console",
-                                            color = if (isLiveOnPlay) CyberGreen else Color(0xFF64748B),
+                                            text = when {
+                                                !storeInstallInfo.isPlayBillingSupported -> "● 0% Fee UPI Checkout"
+                                                isLiveOnPlay -> "● Live on Google Play"
+                                                else -> "○ Syncs on Play Console"
+                                            },
+                                            color = if (!storeInstallInfo.isPlayBillingSupported || isLiveOnPlay) CyberGreen else Color(0xFF64748B),
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Medium
                                         )
@@ -482,7 +487,11 @@ fun SovereignSubscriptionDialog(
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Founder Play Console & Bank Payout Guide",
+                                            text = if (storeInstallInfo.isPlayBillingSupported) {
+                                                "Founder Play Console & Bank Payout Guide"
+                                            } else {
+                                                "Founder OEM Store & 0% Fee UPI Payout Guide"
+                                            },
                                             color = Color.White,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
@@ -497,10 +506,17 @@ fun SovereignSubscriptionDialog(
 
                                 if (showFounderGuide) {
                                     Text(
-                                        text = "1. Upload signed AAB (package: com.global03.asi.v3) to Google Play Console Internal/Closed Testing.\n" +
-                                            "2. Play Console → Monetize → Subscriptions: create IDs 'creator_pro_monthly' (₹299), 'agent_pro_monthly' (₹599), 'sovereign_vip_monthly' (₹999) and activate Base Plans.\n" +
-                                            "3. Monetize → In-app products: create one-time product 'lifetime_vip_unlock' (₹2,499).\n" +
-                                            "4. Play Console → Payments Profile (global03official@gmail.com): link your Indian Bank Account (IFSC + PAN/GST if applicable). Google Play collects UPI/Card payments automatically and transfers payouts monthly.",
+                                        text = if (storeInstallInfo.isPlayBillingSupported) {
+                                            "1. Upload signed AAB (package: com.global03.asi.v3) to Google Play Console Internal/Closed Testing.\n" +
+                                                "2. Play Console → Monetize → Subscriptions: create IDs 'creator_pro_monthly' (₹299), 'agent_pro_monthly' (₹599), 'sovereign_vip_monthly' (₹999) and activate Base Plans.\n" +
+                                                "3. Monetize → In-app products: create one-time product 'lifetime_vip_unlock' (₹2,499).\n" +
+                                                "4. Play Console → Payments Profile (global03official@gmail.com): link your Indian Bank Account."
+                                        } else {
+                                            "1. Export Signed Release APK (package: com.global03.asi.v3) from GitHub Actions Release workflow.\n" +
+                                                "2. Upload the Signed Release APK to PhonePe Indus Appstore, Samsung Galaxy Store, Vivo V-Appstore & Xiaomi Mi GetApps.\n" +
+                                                "3. Register your Release SHA-1 & SHA-256 (from release-sha-fingerprints.txt) in Firebase Console so Google Sign-In & Gemini AI work in release builds.\n" +
+                                                "4. Sign in as Founder (global03official@gmail.com) and set your UPI ID in Settings → CEO Bank UPI Hub to collect 100% direct UPI payouts at 0% store commission."
+                                        },
                                         color = Color(0xFFCBD5E1),
                                         fontSize = 11.sp,
                                         lineHeight = 16.sp
@@ -509,9 +525,13 @@ fun SovereignSubscriptionDialog(
                             }
                         }
 
-                        // Play Policy & 28-Day Direct UPI Validity Disclosure
+                        // 28-Day Direct UPI Validity Disclosure
                         Text(
-                            text = "Direct UPI plans (₹299 / ₹499 / ₹599 / ₹699 / ₹999) stay active for 28 days (1 month). After 28 days, locked tools automatically re-lock until you renew. Google Play subscriptions renew per Play Store schedule.",
+                            text = if (storeInstallInfo.isPlayBillingSupported) {
+                                "Direct UPI plans (₹299 / ₹499 / ₹599 / ₹699 / ₹999) stay active for 28 days (1 month). After 28 days, locked tools automatically re-lock until you renew. Google Play subscriptions renew per Play Store schedule."
+                            } else {
+                                "Direct UPI plans (₹299 / ₹499 / ₹599 / ₹699 / ₹999) stay active for 28 days (1 month). After 28 days, locked tools automatically re-lock until renewed via PhonePe / GPay / Paytm UPI."
+                            },
                             color = Color(0xFF94A3B8),
                             fontSize = 10.sp,
                             lineHeight = 14.sp
@@ -567,145 +587,146 @@ fun SovereignSubscriptionDialog(
                         Spacer(modifier = Modifier.height(8.dp))
                     }
 
-                    // Google Play Purchase CTA (for Google Play builds)
-
-                    Button(
-                        onClick = {
-                            CyberSoundEngine.playQuantumPulse(context)
-                            if (activity != null) {
-                                viewModel.launchBillingPurchase(activity, selectedTier)
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "Unable to locate Activity context for Google Play Checkout",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        enabled = !billingState.isBusy && !isSelectedOwned,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .testTag("play_billing_buy_button"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFD97706),
-                            contentColor = Color.White,
-                            disabledContainerColor = Color(0xFF1E293B),
-                            disabledContentColor = Color(0xFF94A3B8)
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        if (billingState.isBusy) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "SYNCING WITH GOOGLE PLAY...",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
-                            )
-                        } else if (isSelectedOwned) {
-                            Icon(
-                                imageVector = Icons.Default.Verified,
-                                contentDescription = null,
-                                tint = CyberGreen,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${selectedTier.title.uppercase()} IS ACTIVE",
-                                color = CyberGreen,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            val ctaLabel = if (selectedTier.isSubscription) {
-                                "SUBSCRIBE VIA GOOGLE PLAY • $selectedPrice"
-                            } else {
-                                "BUY LIFETIME VIP • $selectedPrice"
-                            }
-                            Text(
-                                text = ctaLabel,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.5.sp
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Restore Purchases & Manage on Google Play
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
+                    // Google Play Purchase CTA (only shown on Google Play installs)
+                    if (storeInstallInfo.isPlayBillingSupported) {
+                        Button(
                             onClick = {
-                                CyberSoundEngine.playTactileChime(context)
-                                viewModel.restorePlayPurchases()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("restore_purchases_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = null,
-                                tint = CyberCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Restore",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                CyberSoundEngine.playTactileChime(context)
-                                val subUrl = "https://play.google.com/store/account/subscriptions"
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(subUrl)))
-                                }.onFailure {
-                                    Toast.makeText(context, "Open Play Store → Subscriptions", Toast.LENGTH_SHORT).show()
+                                CyberSoundEngine.playQuantumPulse(context)
+                                if (activity != null) {
+                                    viewModel.launchBillingPurchase(activity, selectedTier)
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "Unable to locate Activity context for Google Play Checkout",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                             },
+                            enabled = !billingState.isBusy && !isSelectedOwned,
                             modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("manage_play_subscriptions_button"),
-                            shape = RoundedCornerShape(10.dp),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155))
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("play_billing_buy_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFD97706),
+                                contentColor = Color.White,
+                                disabledContainerColor = Color(0xFF1E293B),
+                                disabledContentColor = Color(0xFF94A3B8)
+                            ),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.OpenInNew,
-                                contentDescription = null,
-                                tint = Color(0xFFFBBF24),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Manage Sub",
-                                color = Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            if (billingState.isBusy) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "SYNCING WITH GOOGLE PLAY...",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp
+                                )
+                            } else if (isSelectedOwned) {
+                                Icon(
+                                    imageVector = Icons.Default.Verified,
+                                    contentDescription = null,
+                                    tint = CyberGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${selectedTier.title.uppercase()} IS ACTIVE",
+                                    color = CyberGreen,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val ctaLabel = if (selectedTier.isSubscription) {
+                                    "SUBSCRIBE VIA GOOGLE PLAY • $selectedPrice"
+                                } else {
+                                    "BUY LIFETIME VIP • $selectedPrice"
+                                }
+                                Text(
+                                    text = ctaLabel,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.5.sp
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Restore Purchases & Manage on Google Play
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    CyberSoundEngine.playTactileChime(context)
+                                    viewModel.restorePlayPurchases()
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("restore_purchases_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = CyberCyan,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Restore",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    CyberSoundEngine.playTactileChime(context)
+                                    val subUrl = "https://play.google.com/store/account/subscriptions"
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(subUrl)))
+                                    }.onFailure {
+                                        Toast.makeText(context, "Open Play Store → Subscriptions", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("manage_play_subscriptions_button"),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.OpenInNew,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFBBF24),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Manage Sub",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }

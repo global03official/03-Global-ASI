@@ -8,6 +8,7 @@ import java.security.MessageDigest
 enum class StoreDistributionChannel {
     GOOGLE_PLAY,
     INDUS_APPSTORE,
+    SAMSUNG_GALAXY_STORE,
     XIAOMI_GETAPPS,
     VIVO_APPSTORE,
     REALME_OPPO_MARKET,
@@ -30,6 +31,12 @@ object StoreInstallerDetector {
         "com.phonepe.app",
         "com.appbazar",
         "com.indusos.appstore"
+    )
+
+    private val SAMSUNG_PACKAGES = setOf(
+        "com.sec.android.app.samsungapps",
+        "com.samsung.android.apps.scloud",
+        "com.galaxystore"
     )
 
     private val XIAOMI_PACKAGES = setOf(
@@ -68,6 +75,14 @@ object StoreInstallerDetector {
                 isPlayBillingSupported = false,
                 summaryNote = "Installed via PhonePe Indus Appstore (0% store fee). Direct UPI (PhonePe / GPay / Paytm) pays straight to Owner's bank account."
             )
+            normalized in SAMSUNG_PACKAGES ||
+                normalized.contains("samsungapps") -> StoreInstallInfo(
+                channel = StoreDistributionChannel.SAMSUNG_GALAXY_STORE,
+                installerPackage = installerPackage,
+                displayName = "Samsung Galaxy Store",
+                isPlayBillingSupported = false,
+                summaryNote = "Installed via Samsung Galaxy Store (0% UPI fee). Direct UPI (PhonePe / GPay / Paytm) pays straight to Owner's bank account."
+            )
             normalized in XIAOMI_PACKAGES || normalized.contains("xiaomi") -> StoreInstallInfo(
                 channel = StoreDistributionChannel.XIAOMI_GETAPPS,
                 installerPackage = installerPackage,
@@ -99,9 +114,9 @@ object StoreInstallerDetector {
                 normalized == "com.samsung.android.packageinstaller" -> StoreInstallInfo(
                 channel = StoreDistributionChannel.DIRECT_SIDELOAD,
                 installerPackage = installerPackage,
-                displayName = "Direct / Test APK",
+                displayName = "Direct APK / Indus / OEM Build",
                 isPlayBillingSupported = false,
-                summaryNote = "Side-loaded / preview build. Use Direct UPI (PhonePe / GPay / Paytm) for direct Owner payouts, or install from Play Console to test Play Billing."
+                summaryNote = "Direct / OEM store build (0% store fee). Pay securely via PhonePe / GPay / Paytm Direct UPI."
             )
             else -> StoreInstallInfo(
                 channel = StoreDistributionChannel.OTHER_STORE,

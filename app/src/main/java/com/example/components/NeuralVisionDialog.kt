@@ -1,47 +1,39 @@
 package com.example.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -49,30 +41,111 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.example.ui.theme.CyberBackground
-import com.example.ui.theme.CyberCyan
-import com.example.ui.theme.CyberGreen
-import com.example.ui.theme.CyberPink
-import com.example.ui.theme.CyberTextPrimary
-import com.example.ui.theme.CyberTextSecondary
+import com.example.ai.GeminiMultiTaskEngine
+import com.example.ui.theme.*
+import com.example.util.CyberSoundEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NeuralVisionDialog(
     onDismiss: () -> Unit
 ) {
-    var detectedLabel by remember { mutableStateOf("SCANNING TARGET...") }
-    var detectedConfidence by remember { mutableStateOf("99.8%") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedMode by remember { mutableIntStateOf(0) } // 0=Object/Circuit, 1=AI/Deepfake Forensic, 2=OCR Text
+    var isScanning by remember { mutableStateOf(false) }
+    var analysisResult by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    val galleryPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val bmp = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { stream ->
+                            BitmapFactory.decodeStream(stream)
+                        }
+                    }.getOrNull()
+                }
+                if (bmp != null) {
+                    selectedBitmap = bmp
+                    analysisResult = null
+                    isError = false
+                } else {
+                    Toast.makeText(context, "Could not decode image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val cameraPreviewLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview()
+    ) { bmp ->
+        if (bmp != null) {
+            selectedBitmap = bmp
+            analysisResult = null
+            isError = false
+        }
+    }
 
     val infiniteTransition = rememberInfiniteTransition(label = "scanLine")
-    val scanLineY by infiniteTransition.animateFloat(
-        initialValue = 0.1f,
-        targetValue = 0.9f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "scanLineY"
+    val scanPulse by infiniteTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(1300), repeatMode = RepeatMode.Reverse),
+        label = "scanPulse"
     )
+
+    fun runVisionAnalysis(modeIndex: Int) {
+        val bmp = selectedBitmap
+        if (bmp == null) {
+            Toast.makeText(context, "Select a photo or snap via Camera first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        selectedMode = modeIndex
+        CyberSoundEngine.playQuantumPulse(context)
+        isScanning = true
+        isError = false
+        analysisResult = "Analyzing image with 03 Multimodal Vision AI..."
+
+        val (sysInstruction, promptText) = when (modeIndex) {
+            1 -> "You are TruthLens Forensic Image Analyst inside 03 Global ASI. Inspect visual artifacts carefully without overclaiming certainty." to
+                "Examine this image for signs of AI generation, deepfake manipulation, blending seams, lighting/shadow inconsistencies, distorted text/hands, or signs of genuine optical photography. Give a structured verdict and specific visual observations."
+            2 -> "You are an exact OCR & Document Reader inside 03 Global ASI. Extract all readable text faithfully." to
+                "Extract all text, numbers, dates, amounts, URLs, and key bullet points visible in this image cleanly."
+            else -> "You are an Industrial & Technical Computer Vision Expert inside 03 Global ASI." to
+                "Identify all primary objects, hardware/circuits/components, labels, materials, or visible defects/issues in this image with clear technical notes."
+        }
+
+        scope.launch {
+            try {
+                GeminiMultiTaskEngine.analyzeImageStream(
+                    bitmap = bmp,
+                    systemInstruction = sysInstruction,
+                    prompt = promptText
+                ).collect { text ->
+                    analysisResult = text
+                }
+            } catch (e: CancellationException) {
+                if (e !is TimeoutCancellationException) throw e
+                isError = true
+                analysisResult = GeminiMultiTaskEngine.formatReadableError(e)
+            } catch (t: Throwable) {
+                isError = true
+                analysisResult = GeminiMultiTaskEngine.formatReadableError(t)
+            } finally {
+                isScanning = false
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -83,175 +156,208 @@ fun NeuralVisionDialog(
                 .fillMaxSize()
                 .background(Color.Black)
                 .testTag("neural_vision_dialog"),
-            color = Color.Black
+            color = Color(0xFF040912)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Background Simulated Camera Feed with Neural HUD
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Top HUD Bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(CyberGreen)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(CyberGreen.copy(alpha = scanPulse))
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
                             Text(
-                                text = "LIVE 03 NEURAL VISION HUD (4K)",
+                                text = "03 NEURAL VISION & TRUTHLENS AI",
                                 color = CyberCyan,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                        }
-
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
-                                tint = CyberTextPrimary
+                            Text(
+                                text = "Real Multimodal Vision • OCR • AI Forensic Check",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 10.5.sp
                             )
                         }
                     }
 
-                    // Center Viewfinder Target Reticle
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = CyberTextPrimary)
+                    }
+                }
+
+                // Image Preview / Picker Viewport
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(250.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .border(
+                            1.5.dp,
+                            Brush.linearGradient(listOf(CyberCyan, CyberPink)),
+                            RoundedCornerShape(16.dp)
+                        )
+                        .background(Color(0xFF071320)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = selectedBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Selected Image for AI Vision",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.QrCodeScanner,
+                                contentDescription = "Select image",
+                                tint = CyberCyan,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "NO IMAGE LOADED",
+                                color = CyberCyan,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "Pick a photo from Gallery or Camera below to analyze",
+                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+
+                // Gallery & Camera Pickers (Zero storage permission)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            galleryPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("vision_pick_gallery")
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pick Photo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = { cameraPreviewLauncher.launch(null) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("vision_snap_camera")
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Camera Snap", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Analysis Mode Chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedMode == 0,
+                        onClick = { runVisionAnalysis(0) },
+                        label = { Text("Object/Tech", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = selectedMode == 1,
+                        onClick = { runVisionAnalysis(1) },
+                        label = { Text("Deepfake Audit", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = selectedMode == 2,
+                        onClick = { runVisionAnalysis(2) },
+                        label = { Text("OCR Reader", fontSize = 11.sp) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Button(
+                    onClick = { runVisionAnalysis(selectedMode) },
+                    enabled = !isScanning,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("vision_analyze_button"),
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    if (isScanning) {
+                        CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("ANALYZING IMAGE WITH 03 AI...", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                    } else {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("RUN LIVE AI VISION ANALYSIS", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+
+                analysisResult?.let { res ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(340.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(
-                                width = 1.5.dp,
-                                brush = Brush.linearGradient(
-                                    listOf(CyberCyan, CyberPink)
-                                ),
-                                shape = RoundedCornerShape(16.dp)
-                            )
-                            .background(Color(0xFF06111C)),
-                        contentAlignment = Alignment.Center
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF071B2E))
+                            .border(1.dp, if (isError) CyberRed else CyberGreen, RoundedCornerShape(14.dp))
+                            .padding(14.dp)
                     ) {
-                        // Scan Target Box
-                        Box(
-                            modifier = Modifier
-                                .size(220.dp)
-                                .border(1.5.dp, CyberCyan, RoundedCornerShape(8.dp))
-                                .padding(12.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = "┌", color = CyberCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                    Text(text = "┐", color = CyberCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(
-                                        imageVector = Icons.Default.QrCodeScanner,
-                                        contentDescription = "Scanner",
-                                        tint = CyberCyan,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = detectedLabel,
-                                        color = CyberGreen,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                    Text(
-                                        text = "Veracity: $detectedConfidence",
-                                        color = Color(0xFF38BDF8),
-                                        fontSize = 11.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = "└", color = CyberCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                    Text(text = "┘", color = CyberCyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                    }
-
-                    // Bottom Controls & Target Switcher
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    detectedLabel = "OBJECT: MICRO-CHIP ASIC"
-                                    detectedConfidence = "99.9% Genuine"
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF0E273E),
-                                    contentColor = CyberCyan
-                                )
-                            ) {
-                                Text(text = "Scan Circuit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-
-                            Button(
-                                onClick = {
-                                    detectedLabel = "DEEPFAKE: AUTHENTIC HUMAN"
-                                    detectedConfidence = "100% Zero-Deception"
-                                },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFF0E273E),
-                                    contentColor = CyberCyan
-                                )
-                            ) {
-                                Text(text = "Deepfake Check", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = onDismiss,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberCyan,
-                                contentColor = Color.Black
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = if (isError) "VISION ERROR" else "03 MULTIMODAL VISION OUTPUT",
+                                color = if (isError) CyberRed else CyberGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
-                        ) {
-                            Text(text = "Capture Neural Snapshot", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = res,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                            if (!isScanning && !isError) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("03 Vision Result", res))
+                                        Toast.makeText(context, "Vision report copied!", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Copy Result", fontSize = 11.5.sp)
+                                }
+                            }
                         }
-
-                        Spacer(modifier = Modifier.height(16.dp))
                     }
                 }
+
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

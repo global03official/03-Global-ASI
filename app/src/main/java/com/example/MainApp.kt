@@ -80,6 +80,8 @@ fun MainApp(
     val showGlobeDialog by viewModel.showGlobeDialog.collectAsState()
     val showSupremacyMatrixDialog by viewModel.showSupremacyMatrixDialog.collectAsState()
     val showBiometricVaultDialog by viewModel.showBiometricVaultDialog.collectAsState()
+    val showSecurityAuditDialog by viewModel.showSecurityAuditDialog.collectAsState()
+    val showEmergencySosDialog by viewModel.showEmergencySosDialog.collectAsState()
     val isQuickOrbActive by viewModel.isQuickOrbActive.collectAsState()
     val isBiometricVaultLockEnabled by viewModel.isBiometricVaultLockEnabled.collectAsState()
     val isScreenShieldEnabled by viewModel.isScreenShieldEnabled.collectAsState()
@@ -89,6 +91,7 @@ fun MainApp(
     val isSensitiveSurfaceActive = (showOwnerPayoutHub && paymentViewModel.isVerifiedFounder) ||
         showCeoDialog ||
         showBiometricVaultDialog ||
+        showSecurityAuditDialog ||
         (activeStudioModal?.id in sensitiveStudioVaultIds)
 
     val hostActivity = remember(context) { context.findHostActivity() }
@@ -579,6 +582,20 @@ fun MainApp(
         ) {
             CeoRetinaVaultDialog(viewModel = viewModel, onDismiss = { viewModel.toggleBiometricVaultDialog(false) })
         }
+    }
+
+    if (showSecurityAuditDialog) {
+        SovereignShieldAuditDialog(
+            viewModel = viewModel,
+            onDismiss = { viewModel.toggleSecurityAuditDialog(false) }
+        )
+    }
+
+    if (showEmergencySosDialog) {
+        EmergencySosBeaconDialog(
+            viewModel = viewModel,
+            onDismiss = { viewModel.toggleEmergencySosDialog(false) }
+        )
     }
 
     // 03 AdExchange Paid Sponsored Ads Dialog

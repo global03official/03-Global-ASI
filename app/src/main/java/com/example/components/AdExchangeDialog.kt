@@ -343,6 +343,7 @@ fun AdExchangeDialog(
                                 billingState.availableProductIds.contains(selectedPackage.playProductId)
 
                             if (!selectedPackage.founderOnly) {
+                                val oemDirectUpiMode = !storeInstallInfo.isPlayBillingSupported
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -350,19 +351,19 @@ fun AdExchangeDialog(
                                         .background(Color(0xFF0B1A2B))
                                         .border(
                                             1.dp,
-                                            if (adSkuConfigured) CyberGreen.copy(alpha = 0.55f) else Color(0xFFF59E0B).copy(alpha = 0.5f),
+                                            if (adSkuConfigured || oemDirectUpiMode) CyberGreen.copy(alpha = 0.55f) else Color(0xFFF59E0B).copy(alpha = 0.5f),
                                             RoundedCornerShape(12.dp)
                                         )
                                         .padding(10.dp)
                                 ) {
                                     Text(
                                         text = when {
+                                            oemDirectUpiMode -> "${storeInstallInfo.displayName} (0% Store Commission) • Direct UPI (PhonePe / GPay / Paytm / QR) & UTR verification active."
                                             adSkuConfigured -> "Google Play SKU '${selectedPackage.playProductId}' Live (${billingState.livePrices[selectedPackage.playProductId] ?: selectedPackage.badgeText})"
                                             isPlayConnected -> "Google Play Connected • Play Console SKU '${selectedPackage.playProductId}' will process real payment once published in Play Console."
-                                            storeInstallInfo.channel == StoreDistributionChannel.INDUS_APPSTORE -> "PhonePe Indus Appstore Install (0% Commission) • Google Play Billing does not run on Indus builds. Connect Razorpay / PhonePe PG for external UPI paid ads."
-                                            else -> "${billingState.statusMessage} • Note: Play Billing works only on Google Play installs; Indus Appstore requires Razorpay / PhonePe PG."
+                                            else -> billingState.statusMessage
                                         },
-                                        color = if (adSkuConfigured) CyberGreen else Color(0xFFFCD34D),
+                                        color = if (adSkuConfigured || oemDirectUpiMode) CyberGreen else Color(0xFFFCD34D),
                                         fontSize = 11.sp,
                                         lineHeight = 15.sp
                                     )
@@ -540,7 +541,7 @@ fun AdExchangeDialog(
                                 )
                             }
 
-                            if (!billingState.lastEventMessage.isNullOrBlank()) {
+                            if ((storeInstallInfo.isPlayBillingSupported || billingState.verifiedAdPayment != null) && !billingState.lastEventMessage.isNullOrBlank()) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -646,67 +647,69 @@ fun AdExchangeDialog(
                                 }
                             }
 
-                            Button(
-                                onClick = {
-                                    CyberSoundEngine.playQuantumPulse(context)
-                                    val nameTrim = advertiserName.trim()
-                                    val headTrim = headline.trim()
-                                    val descTrim = description.trim()
-                                    val ctaTrim = ctaLabel.trim()
-                                    when {
-                                        nameTrim.length < 2 -> validationError = "Please enter Advertiser / Shop / Channel name (at least 2 chars)."
-                                        headTrim.length < 3 -> validationError = "Please enter Ad Headline (at least 3 chars)."
-                                        descTrim.length < 5 -> validationError = "Please enter Ad Description (at least 5 chars)."
-                                        ctaTrim.length < 2 -> validationError = "Please select or enter a button label."
-                                        selectedPackage.founderOnly && adViewModel.isVerifiedFounder -> {
-                                            adViewModel.publishPaidAd(
-                                                advertiserName = nameTrim,
-                                                category = selectedCategory,
-                                                headline = headTrim,
-                                                description = descTrim,
-                                                actionUrl = actionUrl.trim(),
-                                                ctaLabel = ctaTrim,
-                                                packageTier = AdPackageTier.FOUNDER_SHOWCASE,
-                                                playOrderId = "FOUNDER_VERIFIED",
-                                                onSuccess = {
-                                                    advertiserName = ""
-                                                    headline = ""
-                                                    description = ""
-                                                    actionUrl = ""
-                                                    activeTab = 1
-                                                }
-                                            )
+                            if (selectedPackage.founderOnly || storeInstallInfo.isPlayBillingSupported) {
+                                Button(
+                                    onClick = {
+                                        CyberSoundEngine.playQuantumPulse(context)
+                                        val nameTrim = advertiserName.trim()
+                                        val headTrim = headline.trim()
+                                        val descTrim = description.trim()
+                                        val ctaTrim = ctaLabel.trim()
+                                        when {
+                                            nameTrim.length < 2 -> validationError = "Please enter Advertiser / Shop / Channel name (at least 2 chars)."
+                                            headTrim.length < 3 -> validationError = "Please enter Ad Headline (at least 3 chars)."
+                                            descTrim.length < 5 -> validationError = "Please enter Ad Description (at least 5 chars)."
+                                            ctaTrim.length < 2 -> validationError = "Please select or enter a button label."
+                                            selectedPackage.founderOnly && adViewModel.isVerifiedFounder -> {
+                                                adViewModel.publishPaidAd(
+                                                    advertiserName = nameTrim,
+                                                    category = selectedCategory,
+                                                    headline = headTrim,
+                                                    description = descTrim,
+                                                    actionUrl = actionUrl.trim(),
+                                                    ctaLabel = ctaTrim,
+                                                    packageTier = AdPackageTier.FOUNDER_SHOWCASE,
+                                                    playOrderId = "FOUNDER_VERIFIED",
+                                                    onSuccess = {
+                                                        advertiserName = ""
+                                                        headline = ""
+                                                        description = ""
+                                                        actionUrl = ""
+                                                        activeTab = 1
+                                                    }
+                                                )
+                                            }
+                                            activity != null -> {
+                                                asiViewModel.playBillingManager.launchAdPurchase(activity, selectedPackage)
+                                            }
+                                            else -> {
+                                                validationError = "Unable to open Google Play checkout from this screen context."
+                                            }
                                         }
-                                        activity != null -> {
-                                            asiViewModel.playBillingManager.launchAdPurchase(activity, selectedPackage)
-                                        }
-                                        else -> {
-                                            validationError = "Unable to open Google Play checkout from this screen context."
-                                        }
-                                    }
-                                },
-                                enabled = adViewModel.isSignedIn && !isSubmitting && !billingState.isBusy,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("publish_paid_ad_button"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = Color(0xFFD97706),
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(
-                                    text = if (isSubmitting || billingState.isBusy) {
-                                        "Processing..."
-                                    } else if (selectedPackage.founderOnly) {
-                                        "Publish Verified Founder Showcase"
-                                    } else {
-                                        "Pay ${selectedPackage.badgeText} via Google Play & Go Live"
                                     },
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
+                                    enabled = adViewModel.isSignedIn && !isSubmitting && !billingState.isBusy,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("publish_paid_ad_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFD97706),
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Text(
+                                        text = if (isSubmitting || billingState.isBusy) {
+                                            "Processing..."
+                                        } else if (selectedPackage.founderOnly) {
+                                            "Publish Verified Founder Showcase"
+                                        } else {
+                                            "Pay ${selectedPackage.badgeText} via Google Play & Go Live"
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                         }

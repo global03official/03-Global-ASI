@@ -14,7 +14,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -33,13 +32,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ai.GeminiMultiTaskEngine
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.util.PhotoEnhancerEngine
 import com.example.viewmodel.AsiViewModel
+import com.example.viewmodel.NavigationTab
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 
@@ -52,13 +58,15 @@ private fun copyText(context: Context, label: String, text: String) {
 @Composable
 fun CreatorViralStudioSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var platform by remember { mutableStateOf("YouTube Shorts") }
     var language by remember { mutableStateOf("Hinglish") }
-    var topic by remember { mutableStateOf("AI tools se online paise aur productivity kaise badhaye") }
+    var topic by remember { mutableStateOf("AI tools se online business aur productivity kaise badhaye") }
     var generatedKit by remember { mutableStateOf<String?>(null) }
+    var isGenerating by remember { mutableStateOf(false) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("VIRAL REELS & SHORTS CREATOR ENGINE", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("VIRAL REELS & SHORTS CREATOR ENGINE (LIVE AI)", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("YouTube Shorts", "Instagram Reels", "Facebook Video").forEach { plat ->
@@ -95,43 +103,48 @@ fun CreatorViralStudioSection(viewModel: AsiViewModel, onCloseModal: () -> Unit)
 
         Button(
             onClick = {
+                val cleanTopic = topic.trim()
+                if (cleanTopic.isEmpty()) {
+                    Toast.makeText(context, "Enter a video topic first", Toast.LENGTH_SHORT).show()
+                    return@Button
+                }
                 CyberSoundEngine.playQuantumPulse(context)
-                val cleanTopic = topic.ifBlank { "03 Global ASI Superpowers" }
-                val hook = when (language) {
-                    "Hindi" -> "रुकिए! 99% लोग $cleanTopic का यह सीक्रेट नहीं जानते!"
-                    "Bengali" -> "থামুন! $cleanTopic-এর এই গোপন ট্রিক ৯৯% মানুষ জানে না!"
-                    "English" -> "Stop scrolling! 99% of people miss this trick about $cleanTopic!"
-                    else -> "Ruko! 99% log $cleanTopic ka yeh secret formula nahi jaante!"
-                }
-                val cta = when (language) {
-                    "Hindi" -> "अभी सेव करें और दोस्तों को शेयर करें!"
-                    "Bengali" -> "এখনই সেভ করুন এবং বন্ধুদের শেয়ার করুন!"
-                    "English" -> "Save this reel and share with one friend today!"
-                    else -> "Abhi save karo aur ek dost ko share karo!"
-                }
-                generatedKit = buildString {
-                    appendLine("📱 PLATFORM: $platform ($language)")
-                    appendLine("━━━━━━━━━━━━━━━━━━━━━━━━━━")
-                    appendLine("🔥 0-3 SEC HOOK:\n\"$hook\"")
-                    appendLine()
-                    appendLine("🎬 30-SEC SCRIPT:")
-                    appendLine("• [0:03-0:10] Problem dikhao: Aaj ke time me log $cleanTopic par ghanto barbaad karte hain.")
-                    appendLine("• [0:10-0:22] Solution: 3 simple steps follow karo — clear planning, smart AI workflow, aur daily execution.")
-                    appendLine("• [0:22-0:30] CTA: \"$cta\"")
-                    appendLine()
-                    appendLine("🖼️ THUMBNAIL TEXT: \"3 SECRET TIPS ⚡\" (High-contrast Yellow/Cyan)")
-                    appendLine()
-                    appendLine("🏷️ VIRAL HASHTAGS:")
-                    append("#03GlobalASI #TrendingIndia #ViralReels #YTShorts #TechBharat #Productivity")
+                scope.launch {
+                    isGenerating = true
+                    generatedKit = "Generating bespoke viral script via 03 AI..."
+                    try {
+                        GeminiMultiTaskEngine.streamText(
+                            systemInstruction = "You are a Viral Short-Form Video Strategist. Produce: (1) 3-Second Scroll-Stopping Hook, (2) Timed 30s Spoken Script in the requested language, (3) High-CTR Thumbnail Text Idea, (4) 6 targeted hashtags. Keep it punchy and ready to shoot.",
+                            prompt = "Platform: $platform\nLanguage: $language\nTopic: $cleanTopic",
+                            preferFastLite = true,
+                            maxTokens = 1200
+                        ).collect { chunk ->
+                            generatedKit = chunk
+                        }
+                    } catch (e: CancellationException) {
+                        if (e !is TimeoutCancellationException) throw e
+                        generatedKit = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+                    } catch (t: Throwable) {
+                        generatedKit = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+                    } finally {
+                        isGenerating = false
+                    }
                 }
             },
+            enabled = !isGenerating,
             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("generate_viral_kit_button"),
             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
             shape = RoundedCornerShape(12.dp)
         ) {
-            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("GENERATE VIRAL SCRIPT & TAGS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            if (isGenerating) {
+                CircularProgressIndicator(color = Color.Black, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("WRITING LIVE SCRIPT...", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            } else {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("GENERATE VIRAL SCRIPT & TAGS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
         }
 
         generatedKit?.let { kit ->
@@ -174,24 +187,33 @@ fun CreatorViralStudioSection(viewModel: AsiViewModel, onCloseModal: () -> Unit)
 @Composable
 fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var rawText by remember { mutableStateOf("") }
+    var pickedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var imageMeta by remember { mutableStateOf<String?>(null) }
     var analysisResult by remember { mutableStateOf<String?>(null) }
+    var isScanningAi by remember { mutableStateOf(false) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
         if (uri != null) {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes != null) {
-                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                val kb = bytes.size / 1024
-                imageMeta = "Document Image Loaded: ${opts.outWidth}x${opts.outHeight}px • ${kb} KB (Ready for inspection / Agent synthesis)"
+            scope.launch {
+                val decoded = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream)
+                    }
+                }
+                if (decoded != null) {
+                    pickedBitmap = decoded
+                    imageMeta = "Document Photo Loaded: ${decoded.width}x${decoded.height}px — Tap 'Scan Photo with AI OCR' below."
+                } else {
+                    Toast.makeText(context, "Could not read selected image", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("DOCUMENT, BILL & NOTES INSPECTOR", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("DOCUMENT, BILL OCR & NOTES INSPECTOR", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
@@ -218,6 +240,42 @@ fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
             Text(it, color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Medium)
         }
 
+        pickedBitmap?.let { bmp ->
+            Button(
+                onClick = {
+                    CyberSoundEngine.playQuantumPulse(context)
+                    scope.launch {
+                        isScanningAi = true
+                        analysisResult = "Running live Gemini Vision OCR on picked document..."
+                        try {
+                            GeminiMultiTaskEngine.analyzeImageStream(
+                                bitmap = bmp,
+                                systemInstruction = "You are a Precision Document & Invoice OCR Extractor. Transcribe all visible amounts, GSTIN/tax IDs, vendor names, dates, and key bullet points accurately.",
+                                prompt = "Extract all text, amounts, dates, and summarize this document image cleanly."
+                            ).collect { chunk ->
+                                analysisResult = chunk
+                            }
+                        } catch (e: CancellationException) {
+                            if (e !is TimeoutCancellationException) throw e
+                            analysisResult = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+                        } catch (t: Throwable) {
+                            analysisResult = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+                        } finally {
+                            isScanningAi = false
+                        }
+                    }
+                },
+                enabled = !isScanningAi,
+                modifier = Modifier.fillMaxWidth().height(46.dp).testTag("ocr_photo_ai_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (isScanningAi) "READING DOCUMENT..." else "SCAN PHOTO WITH GEMINI OCR", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+
         OutlinedTextField(
             value = rawText,
             onValueChange = { rawText = it },
@@ -233,44 +291,82 @@ fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
             )
         )
 
-        Button(
-            onClick = {
-                CyberSoundEngine.playQuantumPulse(context)
-                val text = rawText.trim()
-                if (text.isEmpty()) {
-                    Toast.makeText(context, "Paste text or load sample bill first", Toast.LENGTH_SHORT).show()
-                    return@Button
-                }
-                val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-                val amounts = Regex("(?:₹|Rs\\.?|INR)\\s?[0-9,]+(?:\\.\\d+)?", RegexOption.IGNORE_CASE)
-                    .findAll(text).map { it.value }.toList()
-                val emails = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
-                    .findAll(text).map { it.value }.toList()
-                val gstins = Regex("\\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}\\b")
-                    .findAll(text).map { it.value }.toList()
-                val dates = Regex("\\b\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}\\b")
-                    .findAll(text).map { it.value }.toList()
-
-                analysisResult = buildString {
-                    appendLine("📊 WORD COUNT: ${words.size} words • ${text.lines().size} lines")
-                    if (amounts.isNotEmpty()) appendLine("💰 AMOUNTS FOUND: ${amounts.joinToString(", ")}")
-                    if (gstins.isNotEmpty()) appendLine("🏛️ GSTIN DETECTED: ${gstins.joinToString(", ")}")
-                    if (dates.isNotEmpty()) appendLine("📅 DATES DETECTED: ${dates.joinToString(", ")}")
-                    if (emails.isNotEmpty()) appendLine("✉️ EMAILS FOUND: ${emails.joinToString(", ")}")
-                    appendLine()
-                    appendLine("📝 KEY POINTS:")
-                    text.split(Regex("[.|\\n]")).map { it.trim() }.filter { it.length > 4 }.take(4).forEach {
-                        appendLine("• $it")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    CyberSoundEngine.playQuantumPulse(context)
+                    val text = rawText.trim()
+                    if (text.isEmpty()) {
+                        Toast.makeText(context, "Paste text or load sample bill first", Toast.LENGTH_SHORT).show()
+                        return@Button
                     }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("analyze_doc_button"),
-            colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("EXTRACT DATA & SUMMARY", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+                    val amounts = Regex("(?:₹|Rs\\.?|INR)\\s?[0-9,]+(?:\\.\\d+)?", RegexOption.IGNORE_CASE)
+                        .findAll(text).map { it.value }.toList()
+                    val emails = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+                        .findAll(text).map { it.value }.toList()
+                    val gstins = Regex("\\b[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}\\b")
+                        .findAll(text).map { it.value }.toList()
+                    val dates = Regex("\\b\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}\\b")
+                        .findAll(text).map { it.value }.toList()
+
+                    analysisResult = buildString {
+                        appendLine("📊 WORD COUNT: ${words.size} words • ${text.lines().size} lines")
+                        if (amounts.isNotEmpty()) appendLine("💰 AMOUNTS FOUND: ${amounts.joinToString(", ")}")
+                        if (gstins.isNotEmpty()) appendLine("🏛️ GSTIN DETECTED: ${gstins.joinToString(", ")}")
+                        if (dates.isNotEmpty()) appendLine("📅 DATES DETECTED: ${dates.joinToString(", ")}")
+                        if (emails.isNotEmpty()) appendLine("✉️ EMAILS FOUND: ${emails.joinToString(", ")}")
+                        appendLine()
+                        appendLine("📝 KEY POINTS:")
+                        text.split(Regex("[.|\\n]")).map { it.trim() }.filter { it.length > 4 }.take(4).forEach {
+                            appendLine("• $it")
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f).height(48.dp).testTag("analyze_doc_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("FAST EXTRACT", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+            }
+
+            Button(
+                onClick = {
+                    val text = rawText.trim()
+                    if (text.isEmpty()) {
+                        Toast.makeText(context, "Paste text first", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+                    CyberSoundEngine.playQuantumPulse(context)
+                    scope.launch {
+                        isScanningAi = true
+                        analysisResult = "Summarizing document with 03 AI..."
+                        try {
+                            GeminiMultiTaskEngine.streamText(
+                                systemInstruction = "Summarize the pasted document cleanly with: (1) Key Entities & Numbers, (2) Action Items / Deadlines, (3) Any Risk or Red Flags.",
+                                prompt = text,
+                                preferFastLite = true,
+                                maxTokens = 1200
+                            ).collect { chunk ->
+                                analysisResult = chunk
+                            }
+                        } catch (e: CancellationException) {
+                            if (e !is TimeoutCancellationException) throw e
+                            analysisResult = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+                        } catch (t: Throwable) {
+                            analysisResult = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+                        } finally {
+                            isScanningAi = false
+                        }
+                    }
+                },
+                enabled = !isScanningAi,
+                modifier = Modifier.weight(1f).height(48.dp).testTag("ai_summarize_doc_button"),
+                colors = ButtonDefaults.buttonColors(containerColor = CyberPurple, contentColor = Color.White),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (isScanningAi) "AI READING..." else "✨ AI SUMMARY", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+            }
         }
 
         analysisResult?.let { res ->
@@ -291,7 +387,10 @@ fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
                         Button(
                             onClick = {
                                 onCloseModal()
-                                viewModel.setTab(com.example.viewmodel.NavigationTab.AI_AGENT)
+                                viewModel.launchAgentWithPreset(
+                                    com.example.data.AgentRole.DOCUMENT_SYNTHESIZER,
+                                    "Audit and expand this document text into a downloadable report:\n\n${rawText.take(2000)}"
+                                )
                             },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
@@ -308,10 +407,13 @@ fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
 @Composable
 fun BharatTranslatorSection(viewModel: AsiViewModel) {
     val context = LocalContext.current
-    val languages = listOf("Hindi", "Bengali", "Tamil", "Telugu", "Marathi", "Gujarati", "Punjabi", "English")
+    val scope = rememberCoroutineScope()
+    val languages = listOf("Hindi", "Bengali", "Tamil", "Telugu", "Marathi", "Gujarati", "Punjabi", "English", "Japanese", "Arabic", "Spanish", "French")
     var targetLang by remember { mutableStateOf("Hindi") }
     var selectedPhraseKey by remember { mutableStateOf("Namaste / Greeting") }
     var customNote by remember { mutableStateOf("") }
+    var aiTranslatedText by remember { mutableStateOf<String?>(null) }
+    var isTranslating by remember { mutableStateOf(false) }
 
     val phraseBook = mapOf(
         "Namaste / Greeting" to mapOf(
@@ -356,16 +458,19 @@ fun BharatTranslatorSection(viewModel: AsiViewModel) {
         )
     )
 
-    val translatedText = phraseBook[selectedPhraseKey]?.get(targetLang) ?: ""
+    val displayTranslation = aiTranslatedText ?: phraseBook[selectedPhraseKey]?.get(targetLang) ?: ""
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("BHARAT MULTILINGUAL TRANSLATOR & TTS DUBBER", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("BHARAT & GLOBAL AI TRANSLATOR + TTS", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             languages.forEach { lang ->
                 FilterChip(
                     selected = targetLang == lang,
-                    onClick = { targetLang = lang },
+                    onClick = {
+                        targetLang = lang
+                        aiTranslatedText = null
+                    },
                     label = { Text(lang, fontSize = 11.sp) }
                 )
             }
@@ -374,54 +479,21 @@ fun BharatTranslatorSection(viewModel: AsiViewModel) {
         Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             phraseBook.keys.forEach { key ->
                 FilterChip(
-                    selected = selectedPhraseKey == key,
-                    onClick = { selectedPhraseKey = key },
+                    selected = selectedPhraseKey == key && aiTranslatedText == null,
+                    onClick = {
+                        selectedPhraseKey = key
+                        aiTranslatedText = null
+                    },
                     label = { Text(key, fontSize = 11.sp) }
                 )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF071B2E))
-                .border(1.dp, CyberCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                .padding(12.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("$targetLang OUTPUT:", color = CyberCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(translatedText, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            CyberSoundEngine.playTactileChime(context)
-                            viewModel.voiceAssistant.speak(customNote.ifBlank { translatedText })
-                        },
-                        modifier = Modifier.weight(1f).testTag("translator_speak_button"),
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
-                    ) {
-                        Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Speak Audio", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = { copyText(context, "$targetLang Translation", translatedText) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Copy Text", fontSize = 11.sp)
-                    }
-                }
             }
         }
 
         OutlinedTextField(
             value = customNote,
             onValueChange = { customNote = it },
-            label = { Text("Custom Voiceover Line to Speak Aloud", fontSize = 11.sp) },
-            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Type Any Sentence to Translate via AI", fontSize = 11.sp) },
+            modifier = Modifier.fillMaxWidth().testTag("translator_custom_input"),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = CyberCyan,
                 unfocusedBorderColor = CyberBorder,
@@ -429,6 +501,88 @@ fun BharatTranslatorSection(viewModel: AsiViewModel) {
                 unfocusedTextColor = Color.White
             )
         )
+
+        Button(
+            onClick = {
+                val input = customNote.trim()
+                if (input.isEmpty()) {
+                    Toast.makeText(context, "Type custom text above to translate into $targetLang", Toast.LENGTH_SHORT).show()
+                    return@Button
+                }
+                CyberSoundEngine.playQuantumPulse(context)
+                scope.launch {
+                    isTranslating = true
+                    try {
+                        val out = GeminiMultiTaskEngine.generateText(
+                            systemInstruction = "Translate the user's text naturally and accurately into $targetLang. Output only the translation (plus a short romanized pronunciation guide in parentheses if non-Latin script).",
+                            prompt = input,
+                            preferFastLite = true,
+                            maxTokens = 600
+                        )
+                        aiTranslatedText = out
+                    } catch (e: CancellationException) {
+                        if (e !is TimeoutCancellationException) throw e
+                        aiTranslatedText = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(e)}"
+                    } catch (t: Throwable) {
+                        aiTranslatedText = "⚠️ ${GeminiMultiTaskEngine.formatReadableError(t)}"
+                    } finally {
+                        isTranslating = false
+                    }
+                }
+            },
+            enabled = !isTranslating,
+            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("translator_ai_translate_button"),
+            colors = ButtonDefaults.buttonColors(containerColor = CyberPurple, contentColor = Color.White),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            if (isTranslating) {
+                CircularProgressIndicator(color = Color.White, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("TRANSLATING...", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            } else {
+                Icon(Icons.Default.Translate, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("TRANSLATE CUSTOM TEXT TO $targetLang", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+            }
+        }
+
+        if (displayTranslation.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF071B2E))
+                    .border(1.dp, CyberCyan.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("$targetLang OUTPUT:", color = CyberCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(displayTranslation, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 20.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                viewModel.voiceAssistant.speak(displayTranslation)
+                            },
+                            modifier = Modifier.weight(1f).testTag("translator_speak_button"),
+                            colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black)
+                        ) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Speak Audio", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = { copyText(context, "$targetLang Translation", displayTranslation) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy Text", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -552,7 +706,6 @@ fun QrAndCompressorStudioSection() {
             var originalKb by remember { mutableIntStateOf(0) }
             var compressedKb by remember { mutableIntStateOf(0) }
             var compressedBmp by remember { mutableStateOf<Bitmap?>(null) }
-            var compressedBytes by remember { mutableStateOf<ByteArray?>(null) }
 
             val imgPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
                 if (uri != null) {
@@ -568,7 +721,6 @@ fun QrAndCompressorStudioSection() {
                             val out = ByteArrayOutputStream()
                             scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
                             val finalBytes = out.toByteArray()
-                            compressedBytes = finalBytes
                             compressedKb = (finalBytes.size / 1024).coerceAtLeast(1)
                             compressedBmp = BitmapFactory.decodeByteArray(finalBytes, 0, finalBytes.size)
                         }

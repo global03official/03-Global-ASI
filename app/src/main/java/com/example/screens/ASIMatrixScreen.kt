@@ -1,11 +1,16 @@
 package com.example.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,9 +40,7 @@ fun ASIMatrixScreen(
     val prompt by viewModel.matrixPrompt.collectAsState()
     val isExecuting by viewModel.isMatrixExecuting.collectAsState()
     val matrixOutput by viewModel.matrixOutput.collectAsState()
-
-    var activeLogTitle by remember { mutableStateOf("Quantum Causal Graph Analysis #01") }
-    var isBookmarked by remember { mutableStateOf(false) }
+    val matrixHistory by viewModel.matrixHistory.collectAsState()
 
     LazyColumn(
         modifier = modifier
@@ -162,21 +166,51 @@ fun ASIMatrixScreen(
                     }
 
                     if (matrixOutput != null) {
+                        val out = matrixOutput.orEmpty()
+                        val isError = out.startsWith("⚠️")
                         Spacer(modifier = Modifier.height(14.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF09253F))
-                                .border(1.dp, CyberGreen, RoundedCornerShape(10.dp))
+                                .border(1.dp, if (isError) CyberRed else CyberGreen, RoundedCornerShape(10.dp))
                                 .padding(12.dp)
                         ) {
-                            Text(
-                                text = matrixOutput ?: "",
-                                color = Color(0xFFE2E8F0),
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = out,
+                                    color = if (isError) CyberRed else Color(0xFFE2E8F0),
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                                if (!isExecuting && !isError && out.isNotBlank()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("03 Matrix Analysis", out))
+                                                Toast.makeText(context, "Analysis copied!", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        ) {
+                                            Text("Copy Analysis", fontSize = 11.sp)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                viewModel.launchAgentWithPreset(
+                                                    com.example.data.AgentRole.OMNI_WORK_AGENT,
+                                                    "Turn this analysis into a packaged deliverable:\n$out"
+                                                )
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = CyberPurple)
+                                        ) {
+                                            Text("Package via Agent →", fontSize = 11.sp, color = Color.White)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -314,80 +348,100 @@ fun ASIMatrixScreen(
             }
         }
 
-        // Reasoning Log Item
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF132B44), RoundedCornerShape(12.dp))
-                    .background(Color(0xFF071728))
-                    .padding(14.dp)
-            ) {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF092944))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
+        // Reasoning Log Items (Real session history)
+        if (matrixHistory.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, Color(0xFF132B44), RoundedCornerShape(12.dp))
+                        .background(Color(0xFF071728))
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = "No Matrix runs saved yet — tap 'EXECUTE 03 GLOBAL ASI ENGINE' above to run live analysis.",
+                        color = Color(0xFF94A3B8),
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        } else {
+            items(matrixHistory, key = { it.id }) { logItem ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, Color(0xFF132B44), RoundedCornerShape(12.dp))
+                        .background(Color(0xFF071728))
+                        .clickable { viewModel.selectMatrixHistoryItem(logItem) }
+                        .padding(14.dp)
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF092944))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = logItem.category,
+                                    color = CyberCyan,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
                             Text(
-                                text = "Physics & Thermodynamics",
-                                color = CyberCyan,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold
+                                text = logItem.timestamp,
+                                color = Color(0xFF64748B),
+                                fontSize = 11.sp
                             )
                         }
 
-                        Text(
-                            text = "Sep 17, 12:27",
-                            color = Color(0xFF64748B),
-                            fontSize = 11.sp
-                        )
-                    }
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = logItem.title,
+                                color = CyberCyan,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = activeLogTitle,
-                            color = CyberCyan,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { isBookmarked = !isBookmarked },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                    contentDescription = "Bookmark",
-                                    tint = if (isBookmarked) CyberCyan else Color(0xFF64748B),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            IconButton(
-                                onClick = { activeLogTitle = "Log archived (0 entries)" },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.DeleteOutline,
-                                    contentDescription = "Delete",
-                                    tint = Color(0xFF64748B),
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { viewModel.toggleMatrixBookmark(logItem.id) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (logItem.isBookmarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        contentDescription = "Bookmark",
+                                        tint = if (logItem.isBookmarked) CyberCyan else Color(0xFF64748B),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.deleteMatrixLog(logItem.id) },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Delete",
+                                        tint = Color(0xFF64748B),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }

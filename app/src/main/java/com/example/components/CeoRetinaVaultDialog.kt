@@ -1,5 +1,7 @@
 package com.example.components
 
+import android.app.KeyguardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,11 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,9 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.FactoryData
+import com.example.data.SponsoredAdRepository
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.viewmodel.AsiViewModel
+import com.google.firebase.auth.FirebaseAuth
+import java.security.KeyStore
 
 @Composable
 fun CeoRetinaVaultDialog(
@@ -37,7 +39,21 @@ fun CeoRetinaVaultDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var isVaultArmed by remember { mutableStateOf(true) }
+    val keyguard = remember {
+        context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+    }
+    val isDevicePinSecure = remember { keyguard?.isDeviceSecure == true }
+    val currentUser = remember { runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull() }
+    val isFounderSignedIn = remember(currentUser) {
+        currentUser?.isEmailVerified == true &&
+            currentUser.email.equals(SponsoredAdRepository.FOUNDER_EMAIL, ignoreCase = true)
+    }
+    val hasHardwareKey = remember {
+        runCatching {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            ks.containsAlias("asi_03_sovereign_ec_key")
+        }.getOrDefault(false)
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -84,24 +100,23 @@ fun CeoRetinaVaultDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "CEO RETINA VAULT",
+                                text = "CEO & SOVEREIGN VAULT",
                                 color = Color.White,
-                                fontSize = 16.sp,
+                                fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.5.sp
                             )
                         }
-                        IconButton(onClick = onDismiss) {
+                        IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                             Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    // Biometric Graphic
                     Box(
                         modifier = Modifier
-                            .size(80.dp)
+                            .size(72.dp)
                             .clip(CircleShape)
                             .border(
                                 2.dp,
@@ -113,30 +128,29 @@ fun CeoRetinaVaultDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Fingerprint,
-                            contentDescription = "Retina Biometrics",
+                            contentDescription = "Biometrics",
                             tint = Color(0xFF38BDF8),
-                            modifier = Modifier.size(46.dp)
+                            modifier = Modifier.size(42.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = "FOUNDER & CEO: PANKAJ BARMAN",
+                        text = if (isFounderSignedIn) "FOUNDER VERIFIED: PANKAJ BARMAN" else "DEVICE SOVEREIGN VAULT",
                         color = Color(0xFFFBBF24),
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Quantum Sovereign Node 0x7F9A4E • Level 0 Master Clearance",
+                        text = currentUser?.email ?: "Not signed in to Google Account",
                         color = Color(0xFF94A3B8),
-                        fontSize = 10.5.sp
+                        fontSize = 11.sp
                     )
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                    // Status specs
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -146,49 +160,85 @@ fun CeoRetinaVaultDialog(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        VaultRow(
+                            "Device Biometric / PIN:",
+                            if (isDevicePinSecure) "SYSTEM LOCK ACTIVE" else "NO SCREEN LOCK SET",
+                            if (isDevicePinSecure) CyberGreen else CyberAmber
+                        )
+                        VaultRow(
+                            "Founder Google Auth:",
+                            if (isFounderSignedIn) "VERIFIED FOUNDER" else "STANDARD / GUEST",
+                            if (isFounderSignedIn) CyberGreen else CyberCyan
+                        )
+                        VaultRow(
+                            "AndroidKeyStore EC Key:",
+                            if (hasHardwareKey) "PROVISIONED" else "TAP SHIELD LAB BELOW",
+                            if (hasHardwareKey) CyberGreen else CyberAmber
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                val vaultFactory = FactoryData.allFactories.firstOrNull { it.id == "encrypted_secret_vault" }
+                                onDismiss()
+                                if (vaultFactory != null) viewModel.openStudioModal(vaultFactory)
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("Retina Biometrics:", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            Text("VERIFIED (0.001ms)", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("AES-256 Notes", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+
+                        Button(
+                            onClick = {
+                                CyberSoundEngine.playQuantumPulse(context)
+                                onDismiss()
+                                viewModel.toggleSavedDeliverablesDialog(true)
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0E3354), contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("QPU Hardware Air-Gap:", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            Text("ARMED (512-bit)", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Satellite Defense Uplink:", color = Color(0xFF94A3B8), fontSize = 11.sp)
-                            Text("18 Constellations Locked", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Export Vault", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                    Button(
+                    OutlinedButton(
                         onClick = {
-                            CyberSoundEngine.playQuantumPulse(context)
-                            Toast.makeText(context, "Retina Token Refreshed • Sovereign Privilege Guaranteed", Toast.LENGTH_SHORT).show()
+                            CyberSoundEngine.playTactileChime(context)
                             onDismiss()
+                            viewModel.toggleSecurityAuditDialog(true)
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0284C7)),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Icon(imageVector = Icons.Default.LockOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("AUTHENTICATE SOVEREIGN ACCESS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("OPEN HARDWARE KEYSTORE & SECURITY LAB", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VaultRow(label: String, value: String, color: Color) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = Color(0xFF94A3B8), fontSize = 11.sp)
+        Text(value, color = color, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }

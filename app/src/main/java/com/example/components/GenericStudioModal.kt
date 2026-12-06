@@ -3,7 +3,11 @@ package com.example.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.widget.Toast
+import com.example.ai.GeminiMultiTaskEngine
+import com.example.data.AgentDeliverable
+import com.example.engine.AiAgentEngine
 import com.example.viewmodel.NavigationTab
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +38,9 @@ import com.example.data.FactoryItem
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.viewmodel.AsiViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun GenericStudioModal(
@@ -42,10 +49,13 @@ fun GenericStudioModal(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var isExecuting by remember { mutableStateOf(false) }
-    var executionStatus by remember { mutableStateOf("READY TO DISPATCH") }
+    var executionStatus by remember { mutableStateOf("READY FOR LIVE 03 AI RUN") }
+    var latencyText by remember { mutableStateOf("ON-DEMAND") }
     var customPrompt by remember { mutableStateOf("") }
     var generatedOutput by remember { mutableStateOf<String?>(null) }
+    var isErrorOutput by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val isSelfContainedTool = factory.id in setOf(
         "creator_viral_factory",
@@ -371,12 +381,13 @@ fun GenericStudioModal(
                             ) {
                                 Text(
                                     text = "STATUS: $executionStatus",
-                                    color = if (isExecuting) CyberYellow else CyberGreen,
+                                    color = if (isErrorOutput) CyberRed else if (isExecuting) CyberYellow else CyberGreen,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Text(
-                                    text = "LATENCY: 0.002ms",
+                                    text = latencyText,
                                     color = Color(0xFF38BDF8),
                                     fontSize = 10.sp
                                 )
@@ -389,34 +400,64 @@ fun GenericStudioModal(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xFF071D31))
-                                    .border(1.dp, CyberGreen, RoundedCornerShape(12.dp))
+                                    .border(1.dp, if (isErrorOutput) CyberRed else CyberGreen, RoundedCornerShape(12.dp))
                                     .padding(12.dp)
                             ) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("PRODUCTION OUTPUT READY:", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        if (isErrorOutput) "EXECUTION ERROR:" else "LIVE 03 AI PRODUCTION OUTPUT:",
+                                        color = if (isErrorOutput) CyberRed else CyberGreen,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     Text(output, color = Color.White, fontSize = 11.5.sp, lineHeight = 16.5.sp)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                cm.setPrimaryClip(ClipData.newPlainText(factory.title, output))
-                                                Toast.makeText(context, "Output copied!", Toast.LENGTH_SHORT).show()
-                                            },
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text("Copy Output", fontSize = 11.sp)
-                                        }
-                                        Button(
-                                            onClick = {
-                                                val goal = customPrompt.ifBlank { "${factory.title}: Deep Execution" }
-                                                viewModel.setAgentGoalInput(goal)
-                                                onDismiss()
-                                                viewModel.setTab(NavigationTab.AI_AGENT)
-                                            },
-                                            modifier = Modifier.weight(1f),
-                                            colors = ButtonDefaults.buttonColors(containerColor = CyberPurple)
-                                        ) {
-                                            Text("AI Agent →", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                    if (!isExecuting && !isErrorOutput) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText(factory.title, output))
+                                                    Toast.makeText(context, "Output copied!", Toast.LENGTH_SHORT).show()
+                                                },
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                            ) {
+                                                Text("Copy", fontSize = 11.sp)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        val del = AgentDeliverable(
+                                                            title = factory.title,
+                                                            fileName = "${factory.id}_output.md",
+                                                            fileExtension = "md",
+                                                            summary = factory.description,
+                                                            rawContent = output,
+                                                            contentType = "text/markdown"
+                                                        )
+                                                        val ok = AiAgentEngine.saveDeliverableToDevice(context, del)
+                                                        Toast.makeText(
+                                                            context,
+                                                            if (ok) "Saved to Downloads/03_ASI_Deliverables" else "Save failed",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                            ) {
+                                                Text("Save", fontSize = 11.sp)
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    val goal = customPrompt.ifBlank { "${factory.title}: Deep Execution\n$output" }
+                                                    viewModel.setAgentGoalInput(goal.take(2000))
+                                                    onDismiss()
+                                                    viewModel.setTab(NavigationTab.AI_AGENT)
+                                                },
+                                                modifier = Modifier.weight(1.1f).heightIn(min = 48.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = CyberPurple)
+                                            ) {
+                                                Text("AI Agent →", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                     }
                                 }
@@ -428,24 +469,55 @@ fun GenericStudioModal(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     if (!isSelfContainedTool) {
-                        // Action Execution Button
                         Button(
                             onClick = {
-                                isExecuting = true
+                                if (isExecuting) return@Button
                                 CyberSoundEngine.playQuantumPulse(context)
-                                val directive = customPrompt.ifBlank { "Run full optimization & synthesis for ${factory.title}" }
-                                generatedOutput = """
-                                    ⚡ ENGINE: ${factory.title} (${factory.badgeText})
-                                    📋 DIRECTIVE: $directive
-                                    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-                                    ✅ ANALYSIS: Processed via ${factory.categoryTag} pipeline.
-                                    • Step 1: Validated constraints & domain parameters.
-                                    • Step 2: Synthesized action blueprint & risk checks.
-                                    • Step 3: Deliverable compiled cleanly — ready to copy or dispatch to 03 AI Agent.
-                                """.trimIndent()
-                                executionStatus = "100% OPERATIONAL • OUTPUT READY"
-                                isExecuting = false
+                                val directive = customPrompt.ifBlank {
+                                    "Execute a complete, practical domain analysis and action plan for ${factory.title}"
+                                }
+                                isExecuting = true
+                                isErrorOutput = false
+                                executionStatus = "RUNNING VIA FIREBASE AI..."
+                                latencyText = "STREAMING..."
+                                generatedOutput = "Connecting to 03 Gemini Engine..."
+                                scope.launch {
+                                    val startMs = System.currentTimeMillis()
+                                    val sysPrompt = """
+                                        You are the specialized domain engine "${factory.title}" (${factory.categoryTag}) inside 03 Global ASI.
+                                        Capability domain: ${factory.description}
+                                        Produce concrete, accurate, structured, immediately usable engineering/scientific/business output for the user's request.
+                                        If a domain involves hardware or physical sensors (e.g. satellites, QPU qubits, BCI hardware, bio labs, radar), clearly note it as AI Modeling & Simulation rather than pretending live external physical hardware is wired to this phone.
+                                    """.trimIndent()
+                                    try {
+                                        GeminiMultiTaskEngine.streamText(
+                                            systemInstruction = sysPrompt,
+                                            prompt = directive,
+                                            preferFastLite = false,
+                                            maxTokens = 3072
+                                        ).collect { full ->
+                                            generatedOutput = full
+                                        }
+                                        val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                                        executionStatus = "100% COMPLETE"
+                                        latencyText = "${elapsed}ms"
+                                    } catch (e: CancellationException) {
+                                        if (e !is TimeoutCancellationException) throw e
+                                        isErrorOutput = true
+                                        executionStatus = "TIMED OUT"
+                                        latencyText = "RETRY"
+                                        generatedOutput = GeminiMultiTaskEngine.formatReadableError(e)
+                                    } catch (t: Throwable) {
+                                        isErrorOutput = true
+                                        executionStatus = "ERROR"
+                                        latencyText = "FAILED"
+                                        generatedOutput = GeminiMultiTaskEngine.formatReadableError(t)
+                                    } finally {
+                                        isExecuting = false
+                                    }
+                                }
                             },
+                            enabled = !isExecuting,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -453,14 +525,20 @@ fun GenericStudioModal(
                             colors = ButtonDefaults.buttonColors(containerColor = CyberCyan),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Bolt, contentDescription = null, tint = Color.Black)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "EXECUTE FULL PRODUCTION RUN",
-                                color = Color.Black,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
+                            if (isExecuting) {
+                                CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("RUNNING LIVE AI...", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            } else {
+                                Icon(imageVector = Icons.Default.Bolt, contentDescription = null, tint = Color.Black)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "EXECUTE LIVE AI PRODUCTION RUN",
+                                    color = Color.Black,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
                         }
                     }
                 }
@@ -480,13 +558,13 @@ private fun SwarmAgentStatusSection() {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("50 AUTONOMOUS AGENTS ACTIVE SWARM", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("MULTI-ROLE AI ORCHESTRATION PIPELINE", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         val swarmTasks = listOf(
-            "Agents 01-10: Market Discovery & Arbitrage Analysis" to "ACTIVE (99.8%)",
-            "Agents 11-20: Full-Stack Code & DB Architecture" to "SYNCHRONIZED",
-            "Agents 21-30: Legal, Regulatory & IP Synthesis" to "READY",
-            "Agents 31-40: Go-to-Market & Customer Acquisition" to "ENGAGED",
-            "Agents 41-50: Quantum Security & Zero-Day Firewall" to "ARMED"
+            "Role 01: Market & Product Strategy" to "GEMINI AI READY",
+            "Role 02: Full-Stack Code & Schema" to "GEMINI AI READY",
+            "Role 03: Legal & Clause Risk Review" to "GEMINI AI READY",
+            "Role 04: Go-to-Market & Growth Copy" to "GEMINI AI READY",
+            "Role 05: Security & Edge Verification" to "GEMINI AI READY"
         )
         swarmTasks.forEach { (task, status) ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -506,23 +584,14 @@ private fun MarketOracleSection() {
             .background(Color(0xFF07243B))
             .border(1.dp, Color(0xFF0D436D), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("QUANTUM FINANCIAL ARBITRAGE MATRIX", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text("NIFTY 50", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("25,410.85 (+0.82%)", color = CyberGreen, fontSize = 11.sp)
-            }
-            Column {
-                Text("SENSEX", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("83,120.40 (+0.74%)", color = CyberGreen, fontSize = 11.sp)
-            }
-            Column {
-                Text("ARBITRAGE SPREAD", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("0.0034% (Zero-Risk)", color = CyberCyan, fontSize = 11.sp)
-            }
-        }
+        Text("AI FINANCIAL & MACRO MODELING WORKBENCH", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Enter any ticker, macro policy, portfolio allocation, or arbitrage scenario below to generate a quantitative scenario analysis via 03 AI.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 11.sp
+        )
     }
 }
 
@@ -535,14 +604,13 @@ private fun SatelliteGridSection() {
             .background(Color(0xFF081C30))
             .border(1.dp, Color(0xFF10365B), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("ISRO & PLANETARY SATELLITE RADAR", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("AI EARTH OBSERVATION & ORBITAL MODELING", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         val specs = listOf(
-            "Active Constellations Locked:" to "18 Satellites",
-            "Geospatial Infrared Resolution:" to "0.15m Tactical",
-            "Border Defense Geofence:" to "SECURE (Zero Drift)",
-            "Planetary Disaster Prediction:" to "NO ANOMALIES"
+            "Mode:" to "AI Geospatial Simulation & Brief",
+            "Domains:" to "SAR / Multispectral / Orbital Passes",
+            "Analysis Engine:" to "03 Gemini 4 Hydrogen"
         )
         specs.forEach { (k, v) ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -562,21 +630,14 @@ private fun BioLongevitySection() {
             .background(Color(0xFF1E1428))
             .border(1.dp, Color(0xFF472863), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("CRISPR PROTEIN & BIO-LONGEVITY ENGINE", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "Simulated Human Lifespan Index:" to "142 Years Theoretical",
-            "AlphaFold 3D Structural Folding:" to "COHERENT (99.8%)",
-            "Cellular Telomere Degradation Rate:" to "-84% Deceleration",
-            "Bio-Harmonic Resonance Sound:" to "528Hz Miracle Active"
+        Text("AI BIOINFORMATICS & LONGEVITY RESEARCH BRIEF", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Model protein pathways, biomarker literature summaries, or metabolic protocols (educational/research AI output — not medical diagnosis).",
+            color = Color(0xFFE2E8F0),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFE2E8F0), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = Color(0xFFF472B6), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -589,14 +650,13 @@ private fun SoftwareArchitectSection() {
             .background(Color(0xFF081C2B))
             .border(1.dp, Color(0xFF103A58), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("FULL-STACK ZERO-SHOT CODE SYNTHESIS", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("FULL-STACK AI ARCHITECTURE SYNTHESIZER", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         val specs = listOf(
-            "Target Architecture:" to "Kotlin + Jetpack Compose + FastAPI",
-            "AST Security & Pentest:" to "0 Vulnerabilities Detected",
-            "Code Generation Speed:" to "0.012 Seconds (Instantaneous)",
-            "Automatic Unit Tests:" to "100% Code Coverage"
+            "Supported Stacks:" to "Kotlin, Compose, Python, TS, SQL",
+            "Outputs:" to "Production Code, APIs, Tests, Schemas",
+            "Export:" to "Copy / Downloads / Agent Workspace"
         )
         specs.forEach { (k, v) ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -616,21 +676,14 @@ private fun HolographicNeRfSection() {
             .background(Color(0xFF10142C))
             .border(1.dp, Color(0xFF242E6B), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("4K GAUSSIAN SPLATTING & 3D SPATIAL NEURAL ENGINE", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "Gaussian Splat Density:" to "2.4 Million Splats",
-            "NeRF Viewport:" to "360-Degree Volumetric",
-            "Spatial Audio Chamber:" to "8D Solfeggio 528Hz Active",
-            "Asset Formats:" to "USDZ, GLTF, NeRF Radiance"
+        Text("3D SPATIAL, NERF & SHADER DESIGN STUDIO", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Generate Three.js / GLSL shaders, Blender Python scripts, Gaussian Splatting pipelines, or spatial scene specifications below.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFF94A3B8), fontSize = 11.sp)
-                Text(v, color = Color(0xFF818CF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -643,16 +696,16 @@ private fun GenericTelemetrySection(factory: FactoryItem) {
             .background(Color(0xFF08192A))
             .border(1.dp, Color(0xFF0F3150), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("QUANTUM COMPUTATION TELEMETRY", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text("03 AI DOMAIN EXECUTION ENGINE", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Neural Engine Coherence:", color = Color(0xFF94A3B8), fontSize = 11.sp)
-            Text("99.99%", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Domain Category:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+            Text(factory.categoryTag, color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Sovereign Node:", color = Color(0xFF94A3B8), fontSize = 11.sp)
-            Text("Pankaj Barman Core", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Inference Backend:", color = Color(0xFF94A3B8), fontSize = 11.sp)
+            Text("Firebase AI Logic (Gemini)", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -666,21 +719,14 @@ private fun QuantumBciSection() {
             .background(Color(0xFF0F1A2E))
             .border(1.dp, Color(0xFF1E3A5F), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("QUANTUM BCI MIND-UPLINK TELEMETRY", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "EEG / fNIRS Sampling Rate:" to "2,048 Hz (Gamma Synchrony)",
-            "Mental Intent Decoding Accuracy:" to "99.84% (Zero Calibration)",
-            "Thought-to-Code Bandwidth:" to "140 Words/Min Real-Time",
-            "Neuro-Symbolic Latency:" to "0.0008ms Sub-Perceptual"
+        Text("NEURO-SIGNAL & COGNITIVE INTERFACE SIMULATOR", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Simulate EEG signal decoding pipelines (Alpha/Beta/Gamma DSP filtering), P300 speller logic, or thought-to-command workflows via AI.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFCBD5E1), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = CyberCyan, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -693,21 +739,14 @@ private fun QpuSupercomputingSection() {
             .background(Color(0xFF061B29))
             .border(1.dp, Color(0xFF0C3D5E), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("10,000 QUBIT QUANTUM SUPERCOMPUTER CLUSTER", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "Superconducting Qubits Active:" to "10,240 Qubits",
-            "Quantum State Coherence Time:" to "99.999% Fault-Tolerant",
-            "Lattice Factorization Speed:" to "Shor-2048 in 0.0001ms",
-            "Molecular Superconductor Simulation:" to "YBCO Room-Temp Verified"
+        Text("QUANTUM CIRCUIT & QISKIT ALGORITHM LAB", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Design Qiskit / Cirq quantum circuits (Grover, QAOA, VQE, Shor, Post-Quantum Kyber math) and verify statevector equations below.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFCBD5E1), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = CyberGreen, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -720,21 +759,14 @@ private fun AsteroidMiningSection() {
             .background(Color(0xFF1A170F))
             .border(1.dp, Color(0xFF473A18), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("DEEP SPACE & ASTEROID RECONNAISSANCE", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "Tracked Mineral Asteroid 16 Psyche:" to "$10,000 Quadrillion Gold/Pt",
-            "Near-Earth Orbital Fleet:" to "6 Autonomous Drones Active",
-            "Spectrometric Composition Resolution:" to "0.02m Infrared Band",
-            "Trajectory Intercept Window:" to "Optimum Delta-V Locked"
+        Text("ORBITAL MECHANICS & SPACE MISSION PLANNER", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Calculate Hohmann transfer Delta-V budgets, spectral composition tables, or ISRO/Deep-Space mission architecture briefs.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFCBD5E1), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = Color(0xFFFBBF24), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -747,21 +779,14 @@ private fun SupremeLegalSection() {
             .background(Color(0xFF141926))
             .border(1.dp, Color(0xFF263352), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("SUPREME JURISPRUDENCE & CONTRACT ARBITER", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "Contract Parsing Velocity:" to "500 Pages in 0.003s",
-            "Hidden Arbitration Trap Detection:" to "0 Undetected Traps",
-            "Litigation Defense Win Probability:" to "98.7% Based on Precedents",
-            "Regulatory Compliance Index:" to "SEBI, SEC, GDPR 100% Cleared"
+        Text("AI CONTRACT AUDIT & CLAUSE RISK REVIEW", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Paste any contract clause, NDA, or SLA term below to flag liability traps and draft protective counter-clauses (AI research aid, not formal legal counsel).",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFCBD5E1), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = Color(0xFF38BDF8), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -774,21 +799,14 @@ private fun ClimateRadarSection() {
             .background(Color(0xFF091F26))
             .border(1.dp, Color(0xFF134552), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("ATMOSPHERIC DOPPLER CLIMATE MODULATOR", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "30-Day Hyper-Local Monsoon Predictor:" to "94.2% Reliability",
-            "Atmospheric Ion Cluster Cloud-Seeding:" to "READY FOR IONIZATION",
-            "Cyclone / Hurricane Path Projection:" to "Zero Disruption Risk",
-            "Crop Harvest Yield Forecast:" to "+18% Optimized Biomass"
+        Text("CLIMATE SCIENCE & AGRO-WEATHER ANALYZER", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Model regional monsoon risk, heat-stress mitigation, carbon balance, or disaster preparedness plans using 03 AI.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFCBD5E1), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = CyberGreen, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
 
@@ -801,20 +819,13 @@ private fun GodsEyeSection() {
             .background(Color(0xFF1E0E18))
             .border(1.dp, Color(0xFF4A1A36), RoundedCornerShape(12.dp))
             .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text("GOD'S EYE 360° GLOBAL SITUATIONAL MATRIX", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        val specs = listOf(
-            "Live Maritime Cargo AIS Tracks:" to "124,800 Vessels Active",
-            "Global Flight ADS-B Transponders:" to "8,920 Aircraft Locked",
-            "Geopolitical Flashpoint Risk Index:" to "MONITORED REAL-TIME",
-            "Zero-Day Cyber Attack Heatmap:" to "DEFENSE SHIELD ARMED"
+        Text("CYBERSECURITY & OSINT THREAT ANALYST", color = Color(0xFFFBBF24), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(
+            "Analyze CVE advisories, supply-chain disruption vectors, or defense hardening checklists using 03 AI Security Engine.",
+            color = Color(0xFFCBD5E1),
+            fontSize = 10.5.sp
         )
-        specs.forEach { (k, v) ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(k, color = Color(0xFFCBD5E1), fontSize = 10.5.sp, modifier = Modifier.weight(1f))
-                Text(v, color = Color(0xFFF43F5E), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
-            }
-        }
     }
 }
