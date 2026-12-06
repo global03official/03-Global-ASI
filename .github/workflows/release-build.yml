@@ -49,20 +49,22 @@ jobs:
           SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           INPUT_PASS: ${{ inputs.signing_password }}
         run: |
+          if [ ! -f app/google-services.json ] && [ -f google-services.json ]; then
+            cp google-services.json app/google-services.json
+            echo "Copied root google-services.json into app/google-services.json."
+          fi
+
           if [ ! -f app/google-services.json ]; then
             if [ -z "$GOOGLE_SERVICES_SECRET" ]; then
               echo "ERROR: app/google-services.json is missing on GitHub! Add GOOGLE_SERVICES_JSON in GitHub Repo Secrets (Settings > Secrets and variables > Actions) or upload app/google-services.json into the private repo."
               exit 1
             fi
-            TRIMMED=$(printf '%s' "$GOOGLE_SERVICES_SECRET" | sed 's/^[[:space:]]*//')
-            case "$TRIMMED" in
-              \{*)
-                printf '%s\n' "$GOOGLE_SERVICES_SECRET" > app/google-services.json
-                ;;
-              *)
-                printf '%s' "$GOOGLE_SERVICES_SECRET" | tr -d '\n\r ' | base64 --decode > app/google-services.json
-                ;;
-            esac
+            FIRST_CHAR=$(printf '%s' "$GOOGLE_SERVICES_SECRET" | tr -d '[:space:]' | cut -c1)
+            if [ "$FIRST_CHAR" = "{" ]; then
+              printf '%s\n' "$GOOGLE_SERVICES_SECRET" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_SECRET" | tr -d '\n\r ' | base64 --decode > app/google-services.json
+            fi
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
           fi
 
