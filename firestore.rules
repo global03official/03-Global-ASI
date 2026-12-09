@@ -72,6 +72,8 @@ service cloud.firestore {
              data.bankLabel is string && data.bankLabel.size() <= 80 &&
              data.merchantCode is string && data.merchantCode.size() <= 12 &&
              data.notePrefix is string && data.notePrefix.size() <= 40 &&
+             (!('paytmMid' in data) || (data.paytmMid is string && data.paytmMid.matches('^[A-Za-z0-9_-]{0,40}$'))) &&
+             (!('paytmGatewayUrl' in data) || (data.paytmGatewayUrl is string && data.paytmGatewayUrl.size() <= 200 && (data.paytmGatewayUrl == '' || data.paytmGatewayUrl.matches('^https://[^\\s]+$')))) &&
              data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -108,8 +110,15 @@ service cloud.firestore {
       );
     }
 
+    function isExpectedOwnerUpi(upiId) {
+      return exists(/databases/$(database)/documents/app_config/owner_payout)
+        ? upiId == get(/databases/$(database)/documents/app_config/owner_payout).data.upiId
+        : upiId == 'paytmqr28100505010111qrzf79b4h9@paytm';
+    }
+
     function isValidPaymentProof(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userProfileId is string && data.userProfileId.matches('^ASI03-[0-9]{8}$') &&
              data.userEmail is string && data.userEmail.size() <= 120 &&
              data.payerName is string && data.payerName.size() >= 1 && data.payerName.size() <= 80 &&
              data.itemType is string && isValidPaymentItemType(data.itemType) &&
@@ -120,6 +129,7 @@ service cloud.firestore {
              data.orderRef is string && data.orderRef.size() >= 6 && data.orderRef.size() <= 64 &&
              data.ownerUpiId is string && data.ownerUpiId.size() >= 5 && data.ownerUpiId.size() <= 100 &&
              data.ownerUpiId.matches('^[^@\\s]+@[^@\\s]+$') &&
+             isExpectedOwnerUpi(data.ownerUpiId) &&
              data.paymentApp is string && data.paymentApp.size() >= 2 && data.paymentApp.size() <= 40 &&
              data.upiTxnId is string && data.upiTxnId.size() <= 100 &&
              data.utrNumber is string && data.utrNumber.size() <= 40 &&
@@ -156,7 +166,8 @@ service cloud.firestore {
                        incoming().clicks == 0 &&
                        incoming().impressions == 0 &&
                        isValidSponsoredAd(incoming()) &&
-                       isValidPaidPackage(incoming().packageTier, incoming().amountPaidInr);
+                       isValidPaidPackage(incoming().packageTier, incoming().amountPaidInr) &&
+                       (isVerifiedFounder() || incoming().playOrderId.matches('^(GPA\\..+|UPI_.+|PROOF_.+)$'));
 
       allow update: if isSignedIn() &&
                        isValidId(adId) &&
@@ -205,7 +216,8 @@ service cloud.firestore {
                                ]) &&
                                incoming().keys().hasOnly([
                                  'upiId', 'payeeName', 'bankLabel', 'merchantCode',
-                                 'notePrefix', 'updatedByUid', 'updatedAt'
+                                 'notePrefix', 'paytmMid', 'paytmGatewayUrl',
+                                 'updatedByUid', 'updatedAt'
                                ]) &&
                                incoming().updatedByUid == request.auth.uid &&
                                isValidOwnerPayoutConfig(incoming());
@@ -225,13 +237,13 @@ service cloud.firestore {
                        isValidId(proofId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll([
-                         'userId', 'userEmail', 'payerName', 'itemType', 'itemKey',
+                         'userId', 'userProfileId', 'userEmail', 'payerName', 'itemType', 'itemKey',
                          'itemTitle', 'amountInr', 'orderRef', 'ownerUpiId', 'paymentApp',
                          'upiTxnId', 'utrNumber', 'screenshotBase64', 'proofNote',
                          'verificationStatus', 'reviewedByEmail', 'createdAt', 'updatedAt'
                        ]) &&
                        incoming().keys().hasOnly([
-                         'userId', 'userEmail', 'payerName', 'itemType', 'itemKey',
+                         'userId', 'userProfileId', 'userEmail', 'payerName', 'itemType', 'itemKey',
                          'itemTitle', 'amountInr', 'orderRef', 'ownerUpiId', 'paymentApp',
                          'upiTxnId', 'utrNumber', 'screenshotBase64', 'proofNote',
                          'verificationStatus', 'reviewedByEmail', 'createdAt', 'updatedAt'
@@ -241,17 +253,8 @@ service cloud.firestore {
                          (
                            incoming().reviewedByEmail == '' &&
                            incoming().verificationStatus == 'PENDING_REVIEW' &&
-                           (
-                             incoming().utrNumber.size() >= 8 ||
-                             incoming().screenshotBase64.size() >= 100 ||
-                             incoming().upiTxnId.size() >= 6
-                           )
-                         ) ||
-                         (
-                           incoming().reviewedByEmail == '' &&
-                           incoming().verificationStatus == 'AUTO_VERIFIED' &&
-                           incoming().upiTxnId.size() >= 8 &&
-                           !(incoming().upiTxnId == incoming().orderRef)
+                           incoming().utrNumber.matches('^[0-9]{12}$') &&
+                           incoming().screenshotBase64.size() >= 100
                          ) ||
                          (
                            isVerifiedFounder() &&
@@ -263,6 +266,7 @@ service cloud.firestore {
                        isValidId(proofId) &&
                        isValidPaymentProof(incoming()) &&
                        incoming().userId == existing().userId &&
+                       incoming().userProfileId == existing().userProfileId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().amountInr == existing().amountInr &&
                        incoming().orderRef == existing().orderRef &&
@@ -278,12 +282,13 @@ service cloud.firestore {
                              'verificationStatus', 'reviewedByEmail', 'proofNote', 'updatedAt'
                            ])
                          ) ||
-                         // Action 2: Paying user attaches/updates UTR or Screenshot while pending/rejected
+                         // Action 2: Paying user attaches/updates 12-digit UTR and Screenshot while pending/rejected
                          (
                            existing().userId == request.auth.uid &&
                            existing().verificationStatus in ['PENDING_REVIEW', 'REJECTED'] &&
                            incoming().verificationStatus == 'PENDING_REVIEW' &&
-                           (incoming().utrNumber.size() >= 8 || incoming().screenshotBase64.size() >= 100) &&
+                           incoming().utrNumber.matches('^[0-9]{12}$') &&
+                           incoming().screenshotBase64.size() >= 100 &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'utrNumber', 'screenshotBase64', 'proofNote', 'paymentApp',
                              'verificationStatus', 'updatedAt'

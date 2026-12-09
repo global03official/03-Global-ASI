@@ -26,8 +26,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.auth.GoogleAuthHelper
+import com.example.auth.authStateFlow
 import com.example.components.OfficialPrivacyPolicyDialog
 import com.example.data.SponsoredAdRepository
+import com.example.data.UserProfileIdGenerator
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.util.StoreDistributionChannel
@@ -47,7 +49,8 @@ fun SettingsScreen(
     val clipboardManager = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val auth = remember { GoogleAuthHelper.getFirebaseAuthOrNull(context) }
-    val currentUser = auth?.currentUser
+    val authFlow = remember(auth) { auth?.authStateFlow() ?: kotlinx.coroutines.flow.flowOf(null) }
+    val currentUser by authFlow.collectAsState(initial = auth?.currentUser)
     val currentTier by viewModel.currentSubscriptionTier.collectAsState()
     val billingState by viewModel.billingState.collectAsState()
     val ownerPayoutConfig by paymentViewModel.ownerPayoutConfig.collectAsState()
@@ -58,7 +61,8 @@ fun SettingsScreen(
         founderProofs.count { it.verificationStatus == "PENDING_REVIEW" }
     }
     val storeInstallInfo = remember(context) { StoreInstallerDetector.detect(context) }
-    val signingSha1 = remember(context) { StoreInstallerDetector.getSigningSha1Hex(context) }
+    val apkSigningInfo = remember(context) { GoogleAuthHelper.getApkSigningInfo(context) }
+    val signingSha1 = apkSigningInfo?.sha1 ?: remember(context) { StoreInstallerDetector.getSigningSha1Hex(context) }
     val vaultAuthenticator = rememberSensitiveVaultAuthenticator()
     var hybridCloud by remember { mutableStateOf(true) }
     var recursiveOpt by remember { mutableStateOf(true) }
@@ -66,6 +70,8 @@ fun SettingsScreen(
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
     var showIndusGuide by remember { mutableStateOf(false) }
     var isSigningIn by remember { mutableStateOf(false) }
+    var signInErrorDetail by remember { mutableStateOf<String?>(null) }
+    var showShaDiagnostic by remember { mutableStateOf(false) }
 
     if (showPrivacyPolicyDialog) {
         OfficialPrivacyPolicyDialog(onDismiss = { showPrivacyPolicyDialog = false })
@@ -85,7 +91,7 @@ fun SettingsScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { viewModel.navigateBack() },
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -94,7 +100,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(24.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "03 Global ASI Settings",
                         color = Color.White,
@@ -103,16 +109,20 @@ fun SettingsScreen(
                     )
                 }
 
-                Text(
-                    text = "Save",
-                    color = CyberCyan,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable {
+                TextButton(
+                    onClick = {
                         Toast.makeText(context, "Settings saved to 03 Sovereign Node", Toast.LENGTH_SHORT).show()
                         viewModel.navigateBack()
-                    }
-                )
+                    },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(
+                        text = "Save",
+                        color = CyberCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     ) { padding ->
@@ -137,7 +147,7 @@ fun SettingsScreen(
 
             item {
                 val isFounder = currentUser?.isEmailVerified == true &&
-                    currentUser.email.equals(SponsoredAdRepository.FOUNDER_EMAIL, ignoreCase = true)
+                    currentUser?.email.equals(SponsoredAdRepository.FOUNDER_EMAIL, ignoreCase = true)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -146,92 +156,246 @@ fun SettingsScreen(
                         .border(1.dp, Color(0xFF133252), RoundedCornerShape(12.dp))
                         .padding(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentUser?.displayName?.ifBlank { null }
-                                    ?: currentUser?.email
-                                    ?: "Guest Mode (Google Sign-In Optional)",
-                                color = Color.White,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = currentUser?.email ?: "Sign in with Google only when using Cloud AdExchange",
-                                color = Color(0xFF94A3B8),
-                                fontSize = 11.5.sp
-                            )
-                            if (isFounder) {
-                                Spacer(modifier = Modifier.height(4.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Verified CEO Showcase Privilege Active",
-                                    color = CyberGreen,
-                                    fontSize = 10.5.sp,
+                                    text = currentUser?.displayName?.ifBlank { null }
+                                        ?: currentUser?.email
+                                        ?: "Guest Mode (Google Sign-In Optional)",
+                                    color = Color.White,
+                                    fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                val profileId = remember(currentUser?.uid) {
+                                    UserProfileIdGenerator.forUid(currentUser?.uid)
+                                }
+                                Text(
+                                    text = currentUser?.email ?: "Sign in with Google only when using Cloud AdExchange",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.5.sp
+                                )
+                                if (profileId.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(CyberCyan.copy(alpha = 0.14f))
+                                                .border(1.dp, CyberCyan.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "03 Profile ID: $profileId",
+                                                color = CyberCyan,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.testTag("settings_user_profile_id")
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(profileId))
+                                                Toast.makeText(context, "03 Profile ID copied: $profileId", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .testTag("copy_profile_id_button")
+                                        ) {
+                                            Text(
+                                                text = "Copy ID",
+                                                color = CyberGreen,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Sign in with Google to activate your unique 03 Profile ID & VIP Sync",
+                                        color = Color(0xFFFBBF24),
+                                        fontSize = 10.5.sp
+                                    )
+                                }
+                                if (isFounder) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Verified CEO Showcase Privilege Active",
+                                        color = CyberGreen,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            if (currentUser != null && auth != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            signInErrorDetail = null
+                                            GoogleAuthHelper.signOutCompletely(context, auth)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("sign_out_button"),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = "Sign Out",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Sign Out", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        if (isSigningIn) return@Button
+                                        val firebaseAuth = auth
+                                        if (firebaseAuth == null) {
+                                            signInErrorDetail = "Google Sign-In unavailable in this preview build."
+                                            Toast.makeText(context, signInErrorDetail, Toast.LENGTH_SHORT).show()
+                                            return@Button
+                                        }
+                                        isSigningIn = true
+                                        signInErrorDetail = null
+                                        scope.launch {
+                                            val res = GoogleAuthHelper.signInWithGoogleInteractive(context, firebaseAuth)
+                                            isSigningIn = false
+                                            res.onSuccess {
+                                                signInErrorDetail = null
+                                                showShaDiagnostic = false
+                                            }.onFailure { err ->
+                                                val msg = err.message ?: "Sign-in cancelled"
+                                                signInErrorDetail = msg
+                                                showShaDiagnostic = true
+                                                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSigningIn,
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("settings_sign_in_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CyberCyan,
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = if (isSigningIn) "Wait..." else "Sign In",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!signInErrorDetail.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF2A1018))
+                                    .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                                    .testTag("settings_sign_in_error_box")
+                            ) {
+                                Text(
+                                    text = signInErrorDetail.orEmpty(),
+                                    color = Color(0xFFFCA5A5),
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        if (currentUser != null && auth != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    scope.launch {
-                                        GoogleAuthHelper.signOutCompletely(context, auth)
-                                    }
-                                },
+
+                        if (currentUser == null) {
+                            Row(
                                 modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("sign_out_button"),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFCA5A5)),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.6f)),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.Logout,
-                                    contentDescription = "Sign Out",
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sign Out", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    if (isSigningIn) return@Button
-                                    val firebaseAuth = auth
-                                    if (firebaseAuth == null) {
-                                        Toast.makeText(context, "Google Sign-In unavailable in this preview build", Toast.LENGTH_SHORT).show()
-                                        return@Button
-                                    }
-                                    isSigningIn = true
-                                    scope.launch {
-                                        val res = GoogleAuthHelper.signInWithGoogleInteractive(context, firebaseAuth)
-                                        isSigningIn = false
-                                        res.onFailure { err ->
-                                            Toast.makeText(context, err.message ?: "Sign-in cancelled", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                },
-                                enabled = !isSigningIn,
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("settings_sign_in_button"),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CyberCyan,
-                                    contentColor = Color.Black
-                                ),
-                                shape = RoundedCornerShape(10.dp)
+                                    .fillMaxWidth()
+                                    .clickable { showShaDiagnostic = !showShaDiagnostic },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isSigningIn) "Wait..." else "Sign In",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    text = if (showShaDiagnostic) "Hide Live APK SHA-1 & Fix Steps" else "Sign-In nahi ho raha? Live APK SHA-1 dekhein",
+                                    color = CyberCyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
+                                Text(
+                                    text = if (showShaDiagnostic) "▲" else "▼",
+                                    color = CyberCyan,
+                                    fontSize = 11.sp
+                                )
+                            }
+
+                            if (showShaDiagnostic) {
+                                val sha1ToShow = signingSha1?.takeIf { it.isNotBlank() } ?: "Unavailable"
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF04101B))
+                                        .border(1.dp, Color(0xFF1E3A5F), RoundedCornerShape(10.dp))
+                                        .padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Package: ${apkSigningInfo?.packageName ?: context.packageName}",
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 10.5.sp
+                                    )
+                                    Text(
+                                        text = "APK SHA-1: $sha1ToShow",
+                                        color = CyberGreen,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    apkSigningInfo?.sha256?.takeIf { it.isNotBlank() }?.let { sha256 ->
+                                        Text(
+                                            text = "APK SHA-256: $sha256",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 9.5.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = "1. Phone Settings → Accounts me Google Account active hona chahiye.\n2. Agar ye Release / Play APK hai, to upar wala SHA-1 copy karke Firebase Console (Project: gen-lang-client-0341124625 → Android app com.global03.asi.v3 → Add fingerprint) me save karein aur naya google-services.json build me dalein.",
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 10.sp,
+                                        lineHeight = 14.sp
+                                    )
+                                    if (sha1ToShow != "Unavailable") {
+                                        OutlinedButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(sha1ToShow))
+                                                Toast.makeText(context, "SHA-1 copied: $sha1ToShow", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("copy_apk_sha1_button"),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Text("Copy Live APK SHA-1", color = CyberCyan, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

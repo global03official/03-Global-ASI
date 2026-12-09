@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -195,6 +196,11 @@ fun ProPhotoStudioDialog(
                 .navigationBarsPadding()
                 .testTag("pro_photo_studio_dialog")
         ) {
+            BackHandler(enabled = activeTool != null) {
+                snapshotAdjustments?.let { adjustments = it }
+                snapshotProState?.let { proState = it }
+                activeTool = null
+            }
             // TOP BAR
             if (activeTool == null) {
                 // Main Toolbar Top Bar: [<] [Gallery] [Sunset/Portrait]  ...  [👁] [Save]
@@ -208,7 +214,7 @@ fun ProPhotoStudioDialog(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(44.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color(0xFF1A1D24))
                                 .clickable { onDismiss() },
@@ -253,7 +259,7 @@ fun ProPhotoStudioDialog(
                         // Compare Original Toggle
                         Box(
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
                                 .background(if (showOriginal) CyberPink else Color(0xFF1A1D24))
                                 .clickable { showOriginal = !showOriginal },
@@ -317,7 +323,7 @@ fun ProPhotoStudioDialog(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF2B2E36))
                             .clickable {
@@ -344,7 +350,7 @@ fun ProPhotoStudioDialog(
 
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF3E434E))
                             .clickable {
@@ -652,36 +658,38 @@ fun ProPhotoStudioDialog(
                     }
                 )
             } else {
-                PhotoStudioActiveToolPanel(
-                    tool = activeTool!!,
-                    proState = proState,
-                    onUpdateState = { proState = it },
-                    onPickOverlayPhoto = {
-                        overlayPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                    },
-                    onApplyMagicRemove = {
-                        val base = proState.removeAppliedBmp ?: sourceBitmap ?: return@PhotoStudioActiveToolPanel
-                        scope.launch(Dispatchers.Default) {
-                            val inpainted = PhotoEnhancerEngine.applyInpaintRemove(
-                                base,
-                                proState.removeStrokes,
-                                proState.removeBrushNorm
-                            )
-                            withContext(Dispatchers.Main) {
-                                proState = proState.copy(removeAppliedBmp = inpainted, removeStrokes = emptyList())
-                                Toast.makeText(context, "Object removed cleanly!", Toast.LENGTH_SHORT).show()
+                activeTool?.let { currentTool ->
+                    PhotoStudioActiveToolPanel(
+                        tool = currentTool,
+                        proState = proState,
+                        onUpdateState = { proState = it },
+                        onPickOverlayPhoto = {
+                            overlayPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        onApplyMagicRemove = {
+                            val base = proState.removeAppliedBmp ?: sourceBitmap ?: return@PhotoStudioActiveToolPanel
+                            scope.launch(Dispatchers.Default) {
+                                val inpainted = PhotoEnhancerEngine.applyInpaintRemove(
+                                    base,
+                                    proState.removeStrokes,
+                                    proState.removeBrushNorm
+                                )
+                                withContext(Dispatchers.Main) {
+                                    proState = proState.copy(removeAppliedBmp = inpainted, removeStrokes = emptyList())
+                                    Toast.makeText(context, "Object removed cleanly!", Toast.LENGTH_SHORT).show()
+                                }
                             }
+                        },
+                        activeDrawColor = drawColorArgb,
+                        activeDrawSize = drawSizeNorm,
+                        activeDrawNeon = drawNeon,
+                        onChangeDrawConfig = { c, s, n ->
+                            drawColorArgb = c
+                            drawSizeNorm = s
+                            drawNeon = n
                         }
-                    },
-                    activeDrawColor = drawColorArgb,
-                    activeDrawSize = drawSizeNorm,
-                    activeDrawNeon = drawNeon,
-                    onChangeDrawConfig = { c, s, n ->
-                        drawColorArgb = c
-                        drawSizeNorm = s
-                        drawNeon = n
-                    }
-                )
+                    )
+                }
             }
         }
     }

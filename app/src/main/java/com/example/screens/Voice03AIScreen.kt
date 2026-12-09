@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -125,6 +126,7 @@ fun Voice03AIScreen(
     val selectedVoicePersona by viewModel.selectedVoicePersona.collectAsState()
     val isSpeaking by viewModel.voiceAssistant.isSpeaking.collectAsState()
     val selectedLang by viewModel.selectedLanguage.collectAsState()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
 
     var permissionDeniedNotice by remember { mutableStateOf(false) }
 
@@ -233,6 +235,7 @@ fun Voice03AIScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF040914))
+            .imePadding()
     ) {
         // Custom 03 AI Header Bar matching screenshot
         Row(
@@ -322,6 +325,13 @@ fun Voice03AIScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                com.example.components.DailyQuotaCompactStrip(
+                    status = quotaState.chatAndVoice,
+                    tier = quotaState.tier,
+                    onUpgradeClick = { viewModel.toggleSubscriptionDialog(true) }
+                )
+            }
             // OFF / ON Capsule Switch (matching screenshot proportions & glowing cyan active half)
             item {
                 Box(
@@ -766,7 +776,7 @@ fun Voice03AIScreen(
                                     permissionDeniedNotice = false
                                     viewModel.clearVoiceError()
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,

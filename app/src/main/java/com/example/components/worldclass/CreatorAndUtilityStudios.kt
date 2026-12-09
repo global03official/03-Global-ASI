@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ai.GeminiMultiTaskEngine
+import com.example.data.DailyQuotaBucket
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.util.PhotoEnhancerEngine
@@ -106,6 +107,11 @@ fun CreatorViralStudioSection(viewModel: AsiViewModel, onCloseModal: () -> Unit)
                 val cleanTopic = topic.trim()
                 if (cleanTopic.isEmpty()) {
                     Toast.makeText(context, "Enter a video topic first", Toast.LENGTH_SHORT).show()
+                    return@Button
+                }
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    generatedKit = "⚠️ ${quota.message}"
                     return@Button
                 }
                 CyberSoundEngine.playQuantumPulse(context)
@@ -243,6 +249,11 @@ fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
         pickedBitmap?.let { bmp ->
             Button(
                 onClick = {
+                    val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                    if (!quota.allowed) {
+                        analysisResult = "⚠️ ${quota.message}"
+                        return@Button
+                    }
                     CyberSoundEngine.playQuantumPulse(context)
                     scope.launch {
                         isScanningAi = true
@@ -335,6 +346,11 @@ fun SmartDocScannerSection(viewModel: AsiViewModel, onCloseModal: () -> Unit) {
                     val text = rawText.trim()
                     if (text.isEmpty()) {
                         Toast.makeText(context, "Paste text first", Toast.LENGTH_SHORT).show()
+                        return@Button
+                    }
+                    val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                    if (!quota.allowed) {
+                        analysisResult = "⚠️ ${quota.message}"
                         return@Button
                     }
                     CyberSoundEngine.playQuantumPulse(context)
@@ -507,6 +523,11 @@ fun BharatTranslatorSection(viewModel: AsiViewModel) {
                 val input = customNote.trim()
                 if (input.isEmpty()) {
                     Toast.makeText(context, "Type custom text above to translate into $targetLang", Toast.LENGTH_SHORT).show()
+                    return@Button
+                }
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    aiTranslatedText = "⚠️ ${quota.message}"
                     return@Button
                 }
                 CyberSoundEngine.playQuantumPulse(context)

@@ -36,6 +36,8 @@ class DirectPayoutRepository(
         private const val KEY_BANK_LABEL = "cached_bank_label"
         private const val KEY_MERCHANT_CODE = "cached_merchant_code"
         private const val KEY_NOTE_PREFIX = "cached_note_prefix"
+        private const val KEY_PAYTM_MID = "cached_paytm_mid"
+        private const val KEY_PAYTM_GATEWAY_URL = "cached_paytm_gateway_url"
 
         fun create(context: Context): DirectPayoutRepository {
             val databaseId = context.getString(R.string.firestore_database_id)
@@ -51,12 +53,15 @@ class DirectPayoutRepository(
     fun getCachedOwnerPayoutConfig(): OwnerPayoutConfig {
         val cachedUpi = prefs.getString(KEY_UPI_ID, null)?.trim()?.takeIf { it.isNotBlank() }
         val cachedBank = prefs.getString(KEY_BANK_LABEL, null)?.trim()?.takeIf { it.isNotBlank() }
+        val cachedMid = prefs.getString(KEY_PAYTM_MID, null)?.trim()?.takeIf { it.isNotBlank() }
         return OwnerPayoutConfig(
             upiId = cachedUpi ?: OwnerPayoutConfig.DEFAULT_FOUNDER_UPI_ID,
             payeeName = prefs.getString(KEY_PAYEE_NAME, "Pankaj Barman") ?: "Pankaj Barman",
             bankLabel = cachedBank ?: "Paytm Business • Bank of Baroda",
             merchantCode = prefs.getString(KEY_MERCHANT_CODE, "") ?: "",
-            notePrefix = prefs.getString(KEY_NOTE_PREFIX, "03 Global ASI") ?: "03 Global ASI"
+            notePrefix = prefs.getString(KEY_NOTE_PREFIX, "03 Global ASI") ?: "03 Global ASI",
+            paytmMid = cachedMid ?: OwnerPayoutConfig.DEFAULT_PAYTM_MID,
+            paytmGatewayUrl = prefs.getString(KEY_PAYTM_GATEWAY_URL, "") ?: ""
         )
     }
 
@@ -68,7 +73,14 @@ class DirectPayoutRepository(
             .putString(KEY_BANK_LABEL, config.bankLabel.trim())
             .putString(KEY_MERCHANT_CODE, config.merchantCode.trim())
             .putString(KEY_NOTE_PREFIX, config.notePrefix.trim())
+            .putString(KEY_PAYTM_MID, config.paytmMid.trim())
+            .putString(KEY_PAYTM_GATEWAY_URL, config.paytmGatewayUrl.trim())
             .apply()
+    }
+
+    suspend fun getCurrentUserIdToken(): String? {
+        val user = auth?.currentUser ?: return null
+        return runCatching { user.getIdToken(false).await().token }.getOrNull()
     }
 
     fun observeOwnerPayoutConfig(): Flow<OwnerPayoutConfig> = callbackFlow {
@@ -107,16 +119,26 @@ class DirectPayoutRepository(
         payeeName: String,
         bankLabel: String,
         merchantCode: String,
-        notePrefix: String
+        notePrefix: String,
+        paytmMid: String = OwnerPayoutConfig.DEFAULT_PAYTM_MID,
+        paytmGatewayUrl: String = ""
     ): Result<OwnerPayoutConfig> {
         val cleanUpi = upiId.trim()
         val cleanName = payeeName.trim().ifBlank { "Pankaj Barman" }.take(60)
         val cleanBank = bankLabel.trim().take(80)
         val cleanMc = merchantCode.trim().take(12)
         val cleanNote = notePrefix.trim().ifBlank { "03 Global ASI" }.take(40)
+        val cleanMid = paytmMid.trim().ifBlank { OwnerPayoutConfig.DEFAULT_PAYTM_MID }.take(40)
+        val cleanGatewayUrl = paytmGatewayUrl.trim().trimEnd('/').take(200)
 
         if (cleanUpi.length !in 5..100 || !cleanUpi.matches(Regex("^[^@\\s]+@[^@\\s]+$"))) {
             return Result.failure(IllegalArgumentException("Enter a valid UPI ID (e.g. name@okaxis or merchant@ybl)."))
+        }
+        if (cleanGatewayUrl.isNotEmpty() && !cleanGatewayUrl.matches(Regex("^https://[^\\s]+$"))) {
+            return Result.failure(IllegalArgumentException("Paytm Server URL must start with https:// (e.g. https://asi03-paytm-gateway-xxxx.a.run.app)."))
+        }
+        if (!cleanMid.matches(Regex("^[A-Za-z0-9_-]{0,40}$"))) {
+            return Result.failure(IllegalArgumentException("Enter a valid alphanumeric Paytm Merchant ID (MID)."))
         }
         val uid = auth?.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Sign in with Founder Google account (${SponsoredAdRepository.FOUNDER_EMAIL}) first."))
@@ -130,6 +152,8 @@ class DirectPayoutRepository(
             "bankLabel" to cleanBank,
             "merchantCode" to cleanMc,
             "notePrefix" to cleanNote,
+            "paytmMid" to cleanMid,
+            "paytmGatewayUrl" to cleanGatewayUrl,
             "updatedByUid" to uid,
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -146,6 +170,8 @@ class DirectPayoutRepository(
                 bankLabel = cleanBank,
                 merchantCode = cleanMc,
                 notePrefix = cleanNote,
+                paytmMid = cleanMid,
+                paytmGatewayUrl = cleanGatewayUrl,
                 updatedByUid = uid
             )
             cacheOwnerPayoutConfig(saved)
@@ -231,52 +257,47 @@ class DirectPayoutRepository(
         val cleanTxn = upiTxnId.trim().take(100)
         val cleanUtr = utrNumber.trim().take(40)
         val cleanShot = screenshotBase64.trim().take(320_000)
+        val profileId = UserProfileIdGenerator.forUid(user.uid)
 
-        val hasValidUtr = DirectUpiPaymentEngine.isValidNpciUtr(cleanUtr)
-        val hasValidUpiCallback = autoVerified &&
-            cleanTxn.length >= 8 &&
-            !cleanTxn.equals(orderRef.trim(), ignoreCase = true)
-
-        if (cleanUtr.isNotBlank() && !hasValidUtr && cleanShot.length < 100 && !hasValidUpiCallback) {
-            return Result.failure(
-                IllegalArgumentException("Enter a valid 12-digit numeric UPI UTR number (e.g. 432819283746) or attach Payment Screenshot.")
-            )
+        if (!profileId.matches(Regex("^ASI03-[0-9]{8}$"))) {
+            return Result.failure(IllegalStateException("Valid 03 Profile ID required. Please re-sign in with Google."))
         }
 
-        if (!hasValidUtr && !hasValidUpiCallback && cleanShot.length < 100) {
+        val hasValidUtr = DirectUpiPaymentEngine.isValidNpciUtr(cleanUtr)
+        if (!hasValidUtr) {
             return Result.failure(
-                IllegalArgumentException("Enter valid 12-digit UTR number OR attach Payment Screenshot.")
+                IllegalArgumentException("Enter a valid 12-digit numeric UPI UTR number (e.g. 432819283746).")
+            )
+        }
+        if (cleanShot.length < 100) {
+            return Result.failure(
+                IllegalArgumentException("Please attach your Payment Screenshot along with the 12-digit UTR and Profile ID.")
             )
         }
 
         // Prevent duplicate reuse of the same 12-digit UTR by this user
-        if (hasValidUtr) {
-            val existingSnap = runCatching {
-                firestore.collection(COLLECTION_PAYMENT_PROOFS)
-                    .whereEqualTo("userId", user.uid)
-                    .whereEqualTo("utrNumber", cleanUtr)
-                    .limit(1)
-                    .get()
-                    .await()
-            }.getOrNull()
-            if (existingSnap != null && !existingSnap.isEmpty) {
-                return Result.failure(
-                    IllegalArgumentException("This UTR number ($cleanUtr) was already submitted for an earlier order.")
-                )
-            }
+        val existingSnap = runCatching {
+            firestore.collection(COLLECTION_PAYMENT_PROOFS)
+                .whereEqualTo("userId", user.uid)
+                .whereEqualTo("utrNumber", cleanUtr)
+                .limit(1)
+                .get()
+                .await()
+        }.getOrNull()
+        if (existingSnap != null && !existingSnap.isEmpty) {
+            return Result.failure(
+                IllegalArgumentException("This UTR number ($cleanUtr) was already submitted for an earlier order.")
+            )
         }
 
-        val status = if (hasValidUpiCallback) {
-            PaymentVerificationStatus.AUTO_VERIFIED
-        } else {
-            PaymentVerificationStatus.PENDING_REVIEW
-        }
+        val status = PaymentVerificationStatus.PENDING_REVIEW
 
         val proofId = "pay_${UUID.randomUUID().toString().replace("-", "").take(16)}"
         val path = "$COLLECTION_PAYMENT_PROOFS/$proofId"
 
         val payload = hashMapOf<String, Any>(
             "userId" to user.uid,
+            "userProfileId" to profileId,
             "userEmail" to (user.email ?: "").take(120),
             "payerName" to (user.displayName?.ifBlank { null } ?: user.email ?: "03 User").take(80),
             "itemType" to itemType.wireValue,

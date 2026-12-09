@@ -51,6 +51,8 @@ function validOwnerPayoutPayload(uid = FOUNDER_UID, overrides = {}) {
     bankLabel: "SBI Official Account",
     merchantCode: "5734",
     notePrefix: "03 Global ASI",
+    paytmMid: "sIuiDe59923479807212",
+    paytmGatewayUrl: "https://asi03-paytm-gateway-xyz.a.run.app",
     updatedByUid: uid,
     updatedAt: pastTimestamp(),
     ...overrides,
@@ -61,6 +63,7 @@ function validPaymentProofPayload(uid, overrides = {}) {
   const ts = pastTimestamp();
   return {
     userId: uid,
+    userProfileId: "ASI03-48291735",
     userEmail: "alice@test.com",
     payerName: "Alice",
     itemType: "VIP_PLAN",
@@ -68,11 +71,11 @@ function validPaymentProofPayload(uid, overrides = {}) {
     itemTitle: "Master Sovereign VIP",
     amountInr: 999,
     orderRef: "ASI031763928112",
-    ownerUpiId: "pankajbarman@okaxis",
+    ownerUpiId: "paytmqr28100505010111qrzf79b4h9@paytm",
     paymentApp: "PhonePe",
     upiTxnId: "",
     utrNumber: "432819283746",
-    screenshotBase64: "",
+    screenshotBase64: "A".repeat(120),
     proofNote: "Paid via PhonePe UPI",
     verificationStatus: "PENDING_REVIEW",
     reviewedByEmail: "",
@@ -160,6 +163,7 @@ test("Invalid package, amount mismatch, spoofed founder, or extra fields fail cr
   await assertFails(aliceDb.collection("sponsored_ads").doc("bad2").set(validAdPayload(ALICE_UID, { packageTier: "FOUNDER_SHOWCASE", amountPaidInr: 0 })));
   await assertFails(aliceDb.collection("sponsored_ads").doc("bad3").set({ ...validAdPayload(ALICE_UID), adminOverride: true }));
   await assertFails(aliceDb.collection("sponsored_ads").doc("bad4").set(validAdPayload(BOB_UID)));
+  await assertFails(aliceDb.collection("sponsored_ads").doc("bad_order").set(validAdPayload(ALICE_UID, { playOrderId: "FREE_HACK_123" })));
   const unverifiedFounder = testEnv.authenticatedContext(FOUNDER_UID, { email: FOUNDER_EMAIL, email_verified: false }).firestore();
   await assertFails(unverifiedFounder.collection("sponsored_ads").doc("bad5").set(validAdPayload(FOUNDER_UID, { packageTier: "FOUNDER_SHOWCASE", amountPaidInr: 0 })));
 });
@@ -233,6 +237,7 @@ test("Owner payout config: only verified founder can write; signed-in users can 
   await assertFails(unverifiedFounderDb.collection("app_config").doc("owner_payout").set(validOwnerPayoutPayload(FOUNDER_UID)));
   await assertFails(founderDb.collection("app_config").doc("other_doc").set(validOwnerPayoutPayload(FOUNDER_UID)));
   await assertFails(founderDb.collection("app_config").doc("owner_payout").set(validOwnerPayoutPayload(FOUNDER_UID, { upiId: "invalid-upi" })));
+  await assertFails(founderDb.collection("app_config").doc("owner_payout").set(validOwnerPayoutPayload(FOUNDER_UID, { paytmGatewayUrl: "http://insecure.example.com" })));
 
   await assertSucceeds(founderDb.collection("app_config").doc("owner_payout").set(validOwnerPayoutPayload(FOUNDER_UID)));
   await assertSucceeds(aliceDb.collection("app_config").doc("owner_payout").get());
@@ -245,22 +250,21 @@ test("Payment proofs: users can submit UTR/AUTO_VERIFIED proofs, cannot self-app
   const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@test.com", email_verified: true }).firestore();
   const founderDb = testEnv.authenticatedContext(FOUNDER_UID, { email: FOUNDER_EMAIL, email_verified: true }).firestore();
 
-  // Regular user cannot create directly as APPROVED
+  // Regular user cannot create directly as APPROVED or AUTO_VERIFIED (prevents spoofed free VIP unlocks)
   await assertFails(
     aliceDb.collection("payment_proofs").doc("proof_cheat").set(
       validPaymentProofPayload(ALICE_UID, { verificationStatus: "APPROVED" })
     )
   );
-  // Regular user cannot submit AUTO_VERIFIED without valid upiTxnId (even with 12-digit utrNumber)
   await assertFails(
     aliceDb.collection("payment_proofs").doc("proof_fake_auto").set(
-      validPaymentProofPayload(ALICE_UID, { verificationStatus: "AUTO_VERIFIED", upiTxnId: "", utrNumber: "432819283746" })
+      validPaymentProofPayload(ALICE_UID, { verificationStatus: "AUTO_VERIFIED", upiTxnId: "T2511231044009911", utrNumber: "432819283746" })
     )
   );
-  // Regular user cannot submit AUTO_VERIFIED with upiTxnId equal to orderRef
+  // Regular user cannot redirect ownerUpiId to a scammer VPA
   await assertFails(
-    aliceDb.collection("payment_proofs").doc("proof_orderref_auto").set(
-      validPaymentProofPayload(ALICE_UID, { verificationStatus: "AUTO_VERIFIED", upiTxnId: "ASI031763928112", orderRef: "ASI031763928112" })
+    aliceDb.collection("payment_proofs").doc("proof_scam_upi").set(
+      validPaymentProofPayload(ALICE_UID, { ownerUpiId: "scammer@ybl" })
     )
   );
   // Regular user cannot tamper price (e.g., paying ₹1 for ₹999 Sovereign VIP or ₹10 for ₹499 AI Video Pro Tool)
@@ -274,14 +278,24 @@ test("Payment proofs: users can submit UTR/AUTO_VERIFIED proofs, cannot self-app
       validPaymentProofPayload(ALICE_UID, { itemType: "PRO_TOOL", itemKey: "TOOL_AI_VIDEO_IMAGE_GEN", amountInr: 10 })
     )
   );
-  // Regular user cannot submit PENDING_REVIEW without UTR or screenshot
+  // Regular user cannot submit PENDING_REVIEW without all 3 required items: valid Profile ID, 12-digit UTR, AND Screenshot
   await assertFails(
-    aliceDb.collection("payment_proofs").doc("proof_empty").set(
-      validPaymentProofPayload(ALICE_UID, { utrNumber: "", screenshotBase64: "" })
+    aliceDb.collection("payment_proofs").doc("proof_missing_profile_id").set(
+      validPaymentProofPayload(ALICE_UID, { userProfileId: "INVALID-ID" })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("payment_proofs").doc("proof_missing_screenshot").set(
+      validPaymentProofPayload(ALICE_UID, { utrNumber: "432819283746", screenshotBase64: "" })
+    )
+  );
+  await assertFails(
+    aliceDb.collection("payment_proofs").doc("proof_missing_utr").set(
+      validPaymentProofPayload(ALICE_UID, { utrNumber: "", screenshotBase64: "A".repeat(120) })
     )
   );
 
-  // Valid PENDING_REVIEW UTR submission succeeds
+  // Valid PENDING_REVIEW submission with Profile ID + 12-digit UTR + Screenshot succeeds
   await assertSucceeds(
     aliceDb.collection("payment_proofs").doc("proof_utr").set(validPaymentProofPayload(ALICE_UID))
   );
@@ -296,13 +310,14 @@ test("Payment proofs: users can submit UTR/AUTO_VERIFIED proofs, cannot self-app
       })
     )
   );
-  // Valid AUTO_VERIFIED UPI callback submission succeeds
+  // UPI callback with txnId + valid 12-digit UTR + Screenshot + Profile ID succeeds as PENDING_REVIEW
   await assertSucceeds(
-    aliceDb.collection("payment_proofs").doc("proof_auto").set(
+    aliceDb.collection("payment_proofs").doc("proof_upi_pending").set(
       validPaymentProofPayload(ALICE_UID, {
-        verificationStatus: "AUTO_VERIFIED",
+        verificationStatus: "PENDING_REVIEW",
         upiTxnId: "T2511231044009911",
-        utrNumber: "T2511231044009911",
+        utrNumber: "512098765432",
+        screenshotBase64: "A".repeat(120),
       })
     )
   );
@@ -312,7 +327,7 @@ test("Payment proofs: users can submit UTR/AUTO_VERIFIED proofs, cannot self-app
   await assertFails(aliceDb.collection("payment_proofs").get());
   await assertFails(bobDb.collection("payment_proofs").doc("proof_utr").get());
 
-  // Alice cannot self-approve pending proof
+  // Alice cannot self-approve pending proof or spoof Profile ID on update
   await assertFails(
     aliceDb.collection("payment_proofs").doc("proof_utr").update({
       verificationStatus: "APPROVED",
@@ -320,11 +335,18 @@ test("Payment proofs: users can submit UTR/AUTO_VERIFIED proofs, cannot self-app
       updatedAt: pastTimestamp(),
     })
   );
+  await assertFails(
+    aliceDb.collection("payment_proofs").doc("proof_utr").update({
+      userProfileId: "ASI03-99999999",
+      updatedAt: pastTimestamp(),
+    })
+  );
 
-  // Alice CAN update UTR note while still PENDING_REVIEW
+  // Alice CAN update UTR + Screenshot + Note while still PENDING_REVIEW
   await assertSucceeds(
     aliceDb.collection("payment_proofs").doc("proof_utr").update({
       utrNumber: "432819283799",
+      screenshotBase64: "B".repeat(120),
       proofNote: "Updated 12-digit UTR from PhonePe receipt",
       verificationStatus: "PENDING_REVIEW",
       updatedAt: pastTimestamp(),

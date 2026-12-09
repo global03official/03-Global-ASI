@@ -42,8 +42,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ai.GeminiMultiTaskEngine
+import com.example.data.DailyQuotaBucket
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
+import com.example.viewmodel.AsiViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -52,10 +54,12 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun NeuralVisionDialog(
+    viewModel: AsiViewModel,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
 
     var selectedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selectedMode by remember { mutableIntStateOf(0) } // 0=Object/Circuit, 1=AI/Deepfake Forensic, 2=OCR Text
@@ -110,6 +114,12 @@ fun NeuralVisionDialog(
             Toast.makeText(context, "Select a photo or snap via Camera first", Toast.LENGTH_SHORT).show()
             return
         }
+        val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+        if (!quota.allowed) {
+            isError = true
+            analysisResult = quota.message
+            return
+        }
         selectedMode = modeIndex
         CyberSoundEngine.playQuantumPulse(context)
         isScanning = true
@@ -161,6 +171,9 @@ fun NeuralVisionDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -197,6 +210,15 @@ fun NeuralVisionDialog(
                         Icon(Icons.Default.Close, contentDescription = "Close", tint = CyberTextPrimary)
                     }
                 }
+
+                DailyQuotaCompactStrip(
+                    status = quotaState.vipAiLabs,
+                    tier = quotaState.tier,
+                    onUpgradeClick = {
+                        onDismiss()
+                        viewModel.toggleSubscriptionDialog(true)
+                    }
+                )
 
                 // Image Preview / Picker Viewport
                 Box(

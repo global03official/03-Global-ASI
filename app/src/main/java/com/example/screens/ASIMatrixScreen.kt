@@ -41,6 +41,7 @@ fun ASIMatrixScreen(
     val isExecuting by viewModel.isMatrixExecuting.collectAsState()
     val matrixOutput by viewModel.matrixOutput.collectAsState()
     val matrixHistory by viewModel.matrixHistory.collectAsState()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
 
     LazyColumn(
         modifier = modifier
@@ -137,7 +138,15 @@ fun ASIMatrixScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    com.example.components.DailyQuotaCompactStrip(
+                        status = quotaState.vipAiLabs,
+                        tier = quotaState.tier,
+                        onUpgradeClick = { viewModel.toggleSubscriptionDialog(true) }
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
                         onClick = {

@@ -45,16 +45,18 @@ fun VideoStudioActiveToolPanel(
     onUpdateClip: (Int, VideoClipItem, Boolean) -> Unit,
     onSplitClipAtPlayhead: () -> Unit,
     onDeleteActiveClip: () -> Unit,
+    onDeleteAllClips: () -> Unit = {},
     onDuplicateActiveClip: () -> Unit,
     onMoveActiveClip: (Int) -> Unit = {},
     onSeekToMs: (Long) -> Unit = {},
     onPickPipImage: () -> Unit,
     onPickAudioFile: () -> Unit,
+    onPickVideoFromGallery: () -> Unit = {},
     onCloseTool: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val clip = project.clips.getOrNull(activeClipIndex) ?: return
+    val clip = project.clips.getOrNull(activeClipIndex)
 
     Column(
         modifier = Modifier
@@ -70,7 +72,12 @@ fun VideoStudioActiveToolPanel(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(tool.icon, contentDescription = tool.label, tint = VideoStudioAccent, modifier = Modifier.size(18.dp))
+                Icon(
+                    imageVector = tool.icon,
+                    contentDescription = tool.label,
+                    tint = if (tool == VideoStudioTool.DELETE) Color(0xFFDC2626) else VideoStudioAccent,
+                    modifier = Modifier.size(18.dp)
+                )
                 Spacer(Modifier.width(6.dp))
                 Text(tool.label, color = Color(0xFF111827), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
@@ -81,67 +88,170 @@ fun VideoStudioActiveToolPanel(
 
         when (tool) {
             VideoStudioTool.TRIM -> {
-                val dur = clip.rawDurationMs.coerceAtLeast(1000L).toFloat()
-                Text(
-                    text = "Trim Clip: ${formatMs(clip.trimStartMs)} — ${formatMs(clip.trimEndMs)} (Out: ${formatMs(clip.effectiveDurationMs)})",
-                    color = Color(0xFF4B5563),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                RangeSlider(
-                    value = clip.trimStartMs.toFloat()..clip.trimEndMs.toFloat(),
-                    onValueChange = { range ->
-                        val s = range.start.toLong().coerceIn(0L, clip.rawDurationMs - 500L)
-                        val e = range.endInclusive.toLong().coerceIn(s + 500L, clip.rawDurationMs)
-                        onUpdateClip(activeClipIndex, clip.copy(trimStartMs = s, trimEndMs = e), false)
-                    },
-                    valueRange = 0f..dur,
-                    colors = SliderDefaults.colors(
-                        thumbColor = VideoStudioAccent,
-                        activeTrackColor = VideoStudioAccent,
-                        inactiveTrackColor = Color(0xFFE5E7EB)
+                if (clip == null) {
+                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                } else {
+                    val dur = clip.rawDurationMs.coerceAtLeast(1000L).toFloat()
+                    Text(
+                        text = "Trim Clip: ${formatMs(clip.trimStartMs)} — ${formatMs(clip.trimEndMs)} (Out: ${formatMs(clip.effectiveDurationMs)})",
+                        color = Color(0xFF4B5563),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
                     )
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LightActionPill("Split", Icons.Default.CallSplit) {
-                        onSplitClipAtPlayhead()
-                    }
-                    LightActionPill("Set Start", Icons.Default.FirstPage) {
-                        val clipStartOnTimeline = project.clips.take(activeClipIndex).sumOf { it.effectiveDurationMs }
-                        val localOffset = (currentPlayheadMs - clipStartOnTimeline).coerceAtLeast(0L)
-                        val newStart = (clip.trimStartMs + (localOffset * clip.speed).toLong()).coerceIn(0L, clip.trimEndMs - 500L)
-                        onUpdateClip(activeClipIndex, clip.copy(trimStartMs = newStart), true)
-                    }
-                    LightActionPill("Set End", Icons.Default.LastPage) {
-                        val clipStartOnTimeline = project.clips.take(activeClipIndex).sumOf { it.effectiveDurationMs }
-                        val localOffset = (currentPlayheadMs - clipStartOnTimeline).coerceAtLeast(500L)
-                        val newEnd = (clip.trimStartMs + (localOffset * clip.speed).toLong()).coerceIn(clip.trimStartMs + 500L, clip.rawDurationMs)
-                        onUpdateClip(activeClipIndex, clip.copy(trimEndMs = newEnd), true)
-                    }
-                    LightActionPill("Duplicate", Icons.Default.ContentCopy) {
-                        onDuplicateActiveClip()
-                    }
-                    LightActionPill(if (clip.isReversed) "Forward" else "Reverse", Icons.Default.FastRewind) {
-                        onUpdateClip(activeClipIndex, clip.copy(isReversed = !clip.isReversed), true)
-                    }
-                    if (project.clips.size > 1) {
-                        if (activeClipIndex > 0) {
-                            LightActionPill("Move ◀", Icons.Default.ChevronLeft) {
-                                onMoveActiveClip(-1)
-                            }
+                    RangeSlider(
+                        value = clip.trimStartMs.toFloat()..clip.trimEndMs.toFloat(),
+                        onValueChange = { range ->
+                            val s = range.start.toLong().coerceIn(0L, clip.rawDurationMs - 500L)
+                            val e = range.endInclusive.toLong().coerceIn(s + 500L, clip.rawDurationMs)
+                            onUpdateClip(activeClipIndex, clip.copy(trimStartMs = s, trimEndMs = e), false)
+                        },
+                        valueRange = 0f..dur,
+                        colors = SliderDefaults.colors(
+                            thumbColor = VideoStudioAccent,
+                            activeTrackColor = VideoStudioAccent,
+                            inactiveTrackColor = Color(0xFFE5E7EB)
+                        )
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LightActionPill("Split", Icons.Default.CallSplit) {
+                            onSplitClipAtPlayhead()
                         }
-                        if (activeClipIndex < project.clips.lastIndex) {
-                            LightActionPill("Move ▶", Icons.Default.ChevronRight) {
-                                onMoveActiveClip(1)
+                        LightActionPill("Set Start", Icons.Default.FirstPage) {
+                            val clipStartOnTimeline = project.clips.take(activeClipIndex).sumOf { it.effectiveDurationMs }
+                            val localOffset = (currentPlayheadMs - clipStartOnTimeline).coerceAtLeast(0L)
+                            val newStart = (clip.trimStartMs + (localOffset * clip.speed).toLong()).coerceIn(0L, clip.trimEndMs - 500L)
+                            onUpdateClip(activeClipIndex, clip.copy(trimStartMs = newStart), true)
+                        }
+                        LightActionPill("Set End", Icons.Default.LastPage) {
+                            val clipStartOnTimeline = project.clips.take(activeClipIndex).sumOf { it.effectiveDurationMs }
+                            val localOffset = (currentPlayheadMs - clipStartOnTimeline).coerceAtLeast(500L)
+                            val newEnd = (clip.trimStartMs + (localOffset * clip.speed).toLong()).coerceIn(clip.trimStartMs + 500L, clip.rawDurationMs)
+                            onUpdateClip(activeClipIndex, clip.copy(trimEndMs = newEnd), true)
+                        }
+                        LightActionPill("Duplicate", Icons.Default.ContentCopy) {
+                            onDuplicateActiveClip()
+                        }
+                        LightActionPill(if (clip.isReversed) "Forward" else "Reverse", Icons.Default.FastRewind) {
+                            onUpdateClip(activeClipIndex, clip.copy(isReversed = !clip.isReversed), true)
+                        }
+                        if (project.clips.size > 1) {
+                            if (activeClipIndex > 0) {
+                                LightActionPill("Move ◀", Icons.Default.ChevronLeft) {
+                                    onMoveActiveClip(-1)
+                                }
+                            }
+                            if (activeClipIndex < project.clips.lastIndex) {
+                                LightActionPill("Move ▶", Icons.Default.ChevronRight) {
+                                    onMoveActiveClip(1)
+                                }
                             }
                         }
                         LightActionPill("Delete", Icons.Default.Delete, tint = Color(0xFFDC2626)) {
                             onDeleteActiveClip()
+                        }
+                    }
+                }
+            }
+
+            VideoStudioTool.DELETE -> {
+                val hasAnyEditableContent = project.clips.isNotEmpty() ||
+                    project.textLayers.isNotEmpty() ||
+                    project.stickerLayers.isNotEmpty() ||
+                    project.captions.isNotEmpty() ||
+                    project.pipLayer != null ||
+                    project.musicTracks.isNotEmpty() ||
+                    project.voiceovers.isNotEmpty()
+
+                if (!hasAnyEditableContent) {
+                    Text(
+                        text = "Timeline is clean (WELCOME TO 03 stage active). Pick a video from Gallery to start editing.",
+                        color = Color(0xFF4B5563),
+                        fontSize = 11.5.sp
+                    )
+                    Button(
+                        onClick = onPickVideoFromGallery,
+                        colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Select Video from Gallery", fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Text(
+                        text = if (clip != null) {
+                            "Selected Clip #${activeClipIndex + 1}: ${clip.title} • Tap below to delete clip, layers, or tracks (Undo supported)."
+                        } else {
+                            "Tap below to delete overlays, captions, or audio tracks (Undo supported)."
+                        },
+                        color = Color(0xFF4B5563),
+                        fontSize = 11.sp
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (clip != null) {
+                            Button(
+                                onClick = {
+                                    CyberSoundEngine.playTactileChime(context)
+                                    onDeleteActiveClip()
+                                    Toast.makeText(context, "Clip deleted", Toast.LENGTH_SHORT).show()
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete Clip", modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete Selected Clip", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        if (project.clips.size > 1) {
+                            LightActionPill("Delete All Clips (${project.clips.size})", Icons.Default.DeleteSweep, tint = Color(0xFFDC2626)) {
+                                CyberSoundEngine.playTactileChime(context)
+                                onDeleteAllClips()
+                                Toast.makeText(context, "All clips removed", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        if (project.textLayers.isNotEmpty()) {
+                            LightActionPill("Delete Text (${project.textLayers.size})", Icons.Default.Title, tint = Color(0xFFDC2626)) {
+                                onUpdateProject(project.copy(textLayers = project.textLayers.dropLast(1)), true)
+                            }
+                        }
+                        if (project.stickerLayers.isNotEmpty()) {
+                            LightActionPill("Delete Sticker (${project.stickerLayers.size})", Icons.Default.SentimentSatisfiedAlt, tint = Color(0xFFDC2626)) {
+                                onUpdateProject(project.copy(stickerLayers = project.stickerLayers.dropLast(1)), true)
+                            }
+                        }
+                        if (project.pipLayer != null) {
+                            LightActionPill("Remove PiP", Icons.Default.PictureInPictureAlt, tint = Color(0xFFDC2626)) {
+                                onUpdateProject(project.copy(pipLayer = null), true)
+                            }
+                        }
+                        if (project.captions.isNotEmpty()) {
+                            LightActionPill("Clear Captions", Icons.Default.ClosedCaption, tint = Color(0xFFDC2626)) {
+                                onUpdateProject(project.copy(captions = emptyList()), true)
+                            }
+                        }
+                        if (project.musicTracks.isNotEmpty()) {
+                            LightActionPill("Delete Music", Icons.Default.MusicOff, tint = Color(0xFFDC2626)) {
+                                onUpdateProject(project.copy(musicTracks = emptyList()), true)
+                            }
+                        }
+                        if (project.voiceovers.isNotEmpty()) {
+                            LightActionPill("Delete Voiceover", Icons.Default.MicOff, tint = Color(0xFFDC2626)) {
+                                onUpdateProject(project.copy(voiceovers = emptyList()), true)
+                            }
                         }
                     }
                 }
@@ -459,28 +569,32 @@ fun VideoStudioActiveToolPanel(
             }
 
             VideoStudioTool.SPEED -> {
-                val presets = listOf(0.25f to "0.25x", 0.5f to "0.5x", 1.0f to "1x", 1.5f to "1.5x", 2.0f to "2x", 4.0f to "4x")
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    presets.forEach { (spd, lbl) ->
-                        val isSel = kotlin.math.abs(clip.speed - spd) < 0.05f
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isSel) VideoStudioAccent else Color(0xFFF3F4F6))
-                                .clickable { onUpdateClip(activeClipIndex, clip.copy(speed = spd), true) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
-                        ) {
-                            Text(lbl, color = if (isSel) Color.White else Color(0xFF1F2937), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (clip == null) {
+                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                } else {
+                    val presets = listOf(0.25f to "0.25x", 0.5f to "0.5x", 1.0f to "1x", 1.5f to "1.5x", 2.0f to "2x", 4.0f to "4x")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        presets.forEach { (spd, lbl) ->
+                            val isSel = kotlin.math.abs(clip.speed - spd) < 0.05f
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isSel) VideoStudioAccent else Color(0xFFF3F4F6))
+                                    .clickable { onUpdateClip(activeClipIndex, clip.copy(speed = spd), true) }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp)
+                            ) {
+                                Text(lbl, color = if (isSel) Color.White else Color(0xFF1F2937), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
-                }
-                OrangeToolSlider("Speed", clip.speed, 0.25f..4f, String.format("%.2fx", clip.speed)) { spd ->
-                    onUpdateClip(activeClipIndex, clip.copy(speed = spd), false)
+                    OrangeToolSlider("Speed", clip.speed, 0.25f..4f, String.format("%.2fx", clip.speed)) { spd ->
+                        onUpdateClip(activeClipIndex, clip.copy(speed = spd), false)
+                    }
                 }
             }
 
@@ -618,37 +732,41 @@ fun VideoStudioActiveToolPanel(
             }
 
             VideoStudioTool.AI_TRIM -> {
-                var isAnalyzing by remember { mutableStateOf(false) }
-                Text(
-                    text = "AI Smart Trim scans motion deltas & static pauses across your clip and auto-cuts dead sections.",
-                    color = Color(0xFF4B5563),
-                    fontSize = 11.sp
-                )
-                Button(
-                    onClick = {
-                        isAnalyzing = true
-                        scope.launch {
-                            val (s, e) = VideoStudioEngine.runAiSmartTrim(context, clip)
-                            isAnalyzing = false
-                            onUpdateClip(activeClipIndex, clip.copy(trimStartMs = s, trimEndMs = e), true)
-                            Toast.makeText(
-                                context,
-                                "AI Trim applied: ${formatMs(s)} -> ${formatMs(e)}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
-                    enabled = !isAnalyzing,
-                    colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                if (clip == null) {
+                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                } else {
+                    var isAnalyzing by remember { mutableStateOf(false) }
                     Text(
-                        text = if (isAnalyzing) "Analyzing Motion & Pauses..." else "Run AI Smart Trim Now",
-                        fontWeight = FontWeight.Bold
+                        text = "AI Smart Trim scans motion deltas & static pauses across your clip and auto-cuts dead sections.",
+                        color = Color(0xFF4B5563),
+                        fontSize = 11.sp
                     )
+                    Button(
+                        onClick = {
+                            isAnalyzing = true
+                            scope.launch {
+                                val (s, e) = VideoStudioEngine.runAiSmartTrim(context, clip)
+                                isAnalyzing = false
+                                onUpdateClip(activeClipIndex, clip.copy(trimStartMs = s, trimEndMs = e), true)
+                                Toast.makeText(
+                                    context,
+                                    "AI Trim applied: ${formatMs(s)} -> ${formatMs(e)}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        enabled = !isAnalyzing,
+                        colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isAnalyzing) "Analyzing Motion & Pauses..." else "Run AI Smart Trim Now",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
 
@@ -760,8 +878,10 @@ fun VideoStudioActiveToolPanel(
             }
 
             VideoStudioTool.VOLUME -> {
-                OrangeToolSlider("Clip Audio", if (clip.isMuted) 0f else clip.volume, 0f..2f, "${if (clip.isMuted) 0 else (clip.volume * 100).toInt()}%") { v ->
-                    onUpdateClip(activeClipIndex, clip.copy(volume = v, isMuted = v < 0.01f), false)
+                if (clip != null) {
+                    OrangeToolSlider("Clip Audio", if (clip.isMuted) 0f else clip.volume, 0f..2f, "${if (clip.isMuted) 0 else (clip.volume * 100).toInt()}%") { v ->
+                        onUpdateClip(activeClipIndex, clip.copy(volume = v, isMuted = v < 0.01f), false)
+                    }
                 }
                 OrangeToolSlider("Master Vol", project.masterVolume, 0f..2f, "${(project.masterVolume * 100).toInt()}%") { v ->
                     onUpdateProject(project.copy(masterVolume = v), false)
@@ -769,43 +889,81 @@ fun VideoStudioActiveToolPanel(
             }
 
             VideoStudioTool.ROTATE -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    LightActionPill("Rotate -90°", Icons.AutoMirrored.Filled.RotateLeft) {
-                        onUpdateClip(activeClipIndex, clip.copy(rotationDeg = (clip.rotationDeg + 270) % 360), true)
-                    }
-                    LightActionPill("Rotate +90°", Icons.AutoMirrored.Filled.RotateRight) {
-                        onUpdateClip(activeClipIndex, clip.copy(rotationDeg = (clip.rotationDeg + 90) % 360), true)
-                    }
-                    LightActionPill("Reset 0°", Icons.Default.Refresh) {
-                        onUpdateClip(activeClipIndex, clip.copy(rotationDeg = 0), true)
+                if (clip == null) {
+                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        LightActionPill("Rotate -90°", Icons.AutoMirrored.Filled.RotateLeft) {
+                            onUpdateClip(activeClipIndex, clip.copy(rotationDeg = (clip.rotationDeg + 270) % 360), true)
+                        }
+                        LightActionPill("Rotate +90°", Icons.AutoMirrored.Filled.RotateRight) {
+                            onUpdateClip(activeClipIndex, clip.copy(rotationDeg = (clip.rotationDeg + 90) % 360), true)
+                        }
+                        LightActionPill("Reset 0°", Icons.Default.Refresh) {
+                            onUpdateClip(activeClipIndex, clip.copy(rotationDeg = 0), true)
+                        }
                     }
                 }
             }
 
             VideoStudioTool.FLIP -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    LightActionPill(if (clip.flipH) "Flip H: ON" else "Flip Horizontal", Icons.Default.Flip) {
-                        onUpdateClip(activeClipIndex, clip.copy(flipH = !clip.flipH), true)
-                    }
-                    LightActionPill(if (clip.flipV) "Flip V: ON" else "Flip Vertical", Icons.Default.SwapVert) {
-                        onUpdateClip(activeClipIndex, clip.copy(flipV = !clip.flipV), true)
+                if (clip == null) {
+                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        LightActionPill(if (clip.flipH) "Flip H: ON" else "Flip Horizontal", Icons.Default.Flip) {
+                            onUpdateClip(activeClipIndex, clip.copy(flipH = !clip.flipH), true)
+                        }
+                        LightActionPill(if (clip.flipV) "Flip V: ON" else "Flip Vertical", Icons.Default.SwapVert) {
+                            onUpdateClip(activeClipIndex, clip.copy(flipV = !clip.flipV), true)
+                        }
                     }
                 }
             }
 
             VideoStudioTool.CROP -> {
-                OrangeChipRow(listOf("Original", "1:1", "4:5", "9:16", "16:9", "3:4"), clip.cropRatio) { ratio ->
-                    onUpdateClip(activeClipIndex, clip.copy(cropRatio = ratio), true)
+                if (clip == null) {
+                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                } else {
+                    OrangeChipRow(listOf("Original", "1:1", "4:5", "9:16", "16:9", "3:4"), clip.cropRatio) { ratio ->
+                        onUpdateClip(activeClipIndex, clip.copy(cropRatio = ratio), true)
+                    }
                 }
             }
 
             VideoStudioTool.FILTER -> Unit
+        }
+    }
+}
+
+@Composable
+private fun EmptyClipGalleryPrompt(
+    onPickVideoFromGallery: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "Select a video or photo from your Gallery first to use this tool.",
+            color = Color(0xFF4B5563),
+            fontSize = 11.5.sp
+        )
+        Button(
+            onClick = onPickVideoFromGallery,
+            colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Select Video from Gallery", fontWeight = FontWeight.Bold)
         }
     }
 }

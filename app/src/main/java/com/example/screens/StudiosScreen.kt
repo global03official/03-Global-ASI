@@ -4,6 +4,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -528,6 +530,7 @@ fun StudiosScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FactoryCardItem(
     item: FactoryItem,
@@ -589,7 +592,7 @@ fun FactoryCardItem(
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -612,55 +615,61 @@ fun FactoryCardItem(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = item.title,
-                            color = Color.White,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = item.categoryTag,
-                            color = CyberCyan,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium
+                    Text(
+                        text = item.title,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (onTogglePin != null) {
+                    IconButton(
+                        onClick = onTogglePin,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("pin_factory_${item.id}")
+                    ) {
+                        Icon(
+                            imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
+                            contentDescription = if (isPinned) "Unpin ${item.title}" else "Pin ${item.title}",
+                            tint = if (isPinned) Color(0xFFFBBF24) else Color(0xFF64748B),
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
+            }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (onTogglePin != null) {
-                        IconButton(
-                            onClick = onTogglePin,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("pin_factory_${item.id}")
-                        ) {
-                            Icon(
-                                imageVector = if (isPinned) Icons.Default.Star else Icons.Default.StarBorder,
-                                contentDescription = if (isPinned) "Unpin ${item.title}" else "Pin ${item.title}",
-                                tint = if (isPinned) Color(0xFFFBBF24) else Color(0xFF64748B),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
+            Spacer(modifier = Modifier.height(6.dp))
 
-                    // Badge
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .border(1.dp, Color(0xFF0284C7), RoundedCornerShape(6.dp))
-                            .background(Color(0xFF082238))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = item.badgeText,
-                            color = CyberCyan,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = item.categoryTag,
+                    color = CyberCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterVertically)
+                        .clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, Color(0xFF0284C7), RoundedCornerShape(6.dp))
+                        .background(Color(0xFF082238))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = item.badgeText,
+                        color = CyberCyan,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
 

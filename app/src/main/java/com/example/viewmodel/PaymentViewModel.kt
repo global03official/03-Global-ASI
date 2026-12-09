@@ -4,6 +4,10 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.billing.PaytmGatewayClient
+import com.example.billing.PaytmHealthResponse
+import com.example.billing.PaytmInitiateResponse
+import com.example.billing.PaytmVerifyResponse
 import com.example.data.AdPackageTier
 import com.example.data.DirectPayoutRepository
 import com.example.data.OwnerPayoutConfig
@@ -67,6 +71,9 @@ class PaymentViewModel(
 
     val isSignedIn: Boolean
         get() = repository != null && !currentUserId.isNullOrBlank()
+
+    val userProfileId: String
+        get() = com.example.data.UserProfileIdGenerator.forUid(currentUserId)
 
     val isVerifiedFounder: Boolean
         get() = isSignedIn &&
@@ -178,6 +185,9 @@ class PaymentViewModel(
     private val _showOwnerPayoutHubDialog = MutableStateFlow(false)
     val showOwnerPayoutHubDialog: StateFlow<Boolean> = _showOwnerPayoutHubDialog.asStateFlow()
 
+    private val _activePaytmOrderId = MutableStateFlow<String?>(null)
+    val activePaytmOrderId: StateFlow<String?> = _activePaytmOrderId.asStateFlow()
+
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
 
@@ -196,12 +206,18 @@ class PaymentViewModel(
         _actionMessage.value = null
     }
 
+    fun clearActivePaytmOrder() {
+        _activePaytmOrderId.value = null
+    }
+
     fun saveOwnerUpiSettings(
         upiId: String,
         payeeName: String,
         bankLabel: String,
         merchantCode: String,
         notePrefix: String,
+        paytmMid: String = OwnerPayoutConfig.DEFAULT_PAYTM_MID,
+        paytmGatewayUrl: String = "",
         onSaved: () -> Unit = {}
     ) {
         val repo = repository ?: return
@@ -212,14 +228,110 @@ class PaymentViewModel(
         if (_isBusy.value) return
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repo.saveOwnerPayoutConfig(upiId, payeeName, bankLabel, merchantCode, notePrefix)
+            val result = repo.saveOwnerPayoutConfig(
+                upiId = upiId,
+                payeeName = payeeName,
+                bankLabel = bankLabel,
+                merchantCode = merchantCode,
+                notePrefix = notePrefix,
+                paytmMid = paytmMid,
+                paytmGatewayUrl = paytmGatewayUrl
+            )
             _isBusy.value = false
             result.onSuccess {
-                _actionMessage.value = "Owner UPI '${it.upiId}' saved! All user payments now go straight to your account."
+                _actionMessage.value = if (it.isPaytmGatewayReady) {
+                    "Owner UPI & Automatic Paytm Gateway saved (MID: ${it.paytmMid})!"
+                } else {
+                    "Owner UPI '${it.upiId}' saved! All user payments now go straight to your account."
+                }
                 onSaved()
             }.onFailure { err ->
                 _actionMessage.value = err.message ?: "Could not save Owner UPI settings."
             }
+        }
+    }
+
+    fun testPaytmGatewayServer(
+        gatewayUrl: String,
+        onResult: (PaytmHealthResponse) -> Unit
+    ) {
+        if (!isVerifiedFounder || _isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val health = PaytmGatewayClient.checkHealth(gatewayUrl)
+            _isBusy.value = false
+            onResult(health)
+        }
+    }
+
+    fun initiatePaytmGatewayOrder(
+        itemType: PaymentItemType,
+        itemKey: String,
+        itemTitle: String,
+        amountInr: Int,
+        onInitiated: (PaytmInitiateResponse) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val repo = repository
+        if (repo == null || !isSignedIn) {
+            onError("Please sign in with Google first before starting Paytm automatic checkout.")
+            return
+        }
+        val config = ownerPayoutConfig.value
+        if (!config.isPaytmGatewayReady) {
+            onError("Paytm Automatic Gateway Server URL is not configured yet.")
+            return
+        }
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val idToken = repo.getCurrentUserIdToken()
+            if (idToken.isNullOrBlank()) {
+                _isBusy.value = false
+                onError("Could not verify Google session. Please re-sign in.")
+                return@launch
+            }
+            val resp = PaytmGatewayClient.initiateTransaction(
+                gatewayBaseUrl = config.paytmGatewayUrl,
+                firebaseIdToken = idToken,
+                itemType = itemType,
+                itemKey = itemKey,
+                itemTitle = itemTitle,
+                amountInr = amountInr
+            )
+            _isBusy.value = false
+            if (resp.ok && resp.orderId.isNotBlank() && resp.checkoutPageUrl.isNotBlank()) {
+                _activePaytmOrderId.value = resp.orderId
+                onInitiated(resp)
+            } else {
+                onError(resp.errorMessage ?: "Could not start Paytm Gateway payment.")
+            }
+        }
+    }
+
+    fun verifyPaytmGatewayOrder(
+        orderId: String,
+        onResult: (PaytmVerifyResponse) -> Unit = {}
+    ) {
+        val repo = repository ?: return
+        val gatewayUrl = ownerPayoutConfig.value.paytmGatewayUrl
+        if (!isSignedIn || !gatewayUrl.startsWith("https://")) return
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val idToken = repo.getCurrentUserIdToken()
+            if (idToken.isNullOrBlank()) {
+                _isBusy.value = false
+                onResult(PaytmVerifyResponse(ok = false, message = "Google auth session expired."))
+                return@launch
+            }
+            val resp = PaytmGatewayClient.verifyOrder(gatewayUrl, idToken, orderId)
+            _isBusy.value = false
+            if (resp.unlocked) {
+                _activePaytmOrderId.value = null
+                _actionMessage.value = "Paytm Verified Automatically! VIP / Feature is now ACTIVE ON."
+            }
+            onResult(resp)
         }
     }
 

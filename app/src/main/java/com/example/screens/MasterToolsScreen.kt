@@ -99,6 +99,7 @@ fun MasterToolsScreen(
     }
     var showMediaGenDialog by remember { mutableStateOf(false) }
     var mediaGenInitialPrompt by remember { mutableStateOf("") }
+    var mediaGenInitialTab by remember { mutableStateOf(0) }
     var showEditorChooserDialog by remember { mutableStateOf(false) }
     var showPromptGenDialog by remember { mutableStateOf(false) }
     var showAssistantHubDialog by remember { mutableStateOf(false) }
@@ -187,6 +188,7 @@ fun MasterToolsScreen(
     fun openToolDirect(id: String) {
         when (id) {
             "ai_video_image_gen" -> {
+                mediaGenInitialTab = 0
                 mediaGenInitialPrompt = ""
                 showMediaGenDialog = true
             }
@@ -213,7 +215,12 @@ fun MasterToolsScreen(
     }
 
     fun launchToolById(id: String) {
-        requestProtectedAction(id) { openToolDirect(id) }
+        if (id == MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN) {
+            CyberSoundEngine.playQuantumPulse(context)
+            openToolDirect(id)
+        } else {
+            requestProtectedAction(id) { openToolDirect(id) }
+        }
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "master_tools_pulse")
@@ -333,13 +340,20 @@ fun MasterToolsScreen(
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     toolBars.forEach { bar ->
-                                        val spec = MasterToolAccessPolicy.specForTool(bar.id)
+                                        val isFreeAiPhotoBar = bar.id == MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN
+                                        val spec = if (isFreeAiPhotoBar) null else MasterToolAccessPolicy.specForTool(bar.id)
                                         val isUnlocked = isToolUnlockedNow(bar.id)
                                         MasterToolGlowingBar(
                                             item = bar,
                                             priceBadge = spec?.badgeText,
                                             isLocked = spec != null && !isUnlocked,
                                             isProUnlocked = spec != null && isUnlocked,
+                                            freeStatusText = if (isFreeAiPhotoBar) {
+                                                if (isUnlocked) "FREE AI PHOTO (DAILY LIMIT) • PRO VIDEO UNLOCKED"
+                                                else "FREE AI PHOTO (DAILY LIMIT) • PRO VIDEO"
+                                            } else {
+                                                "FREE • LIVE"
+                                            },
                                             showDashedLead = true,
                                             onClick = { launchToolById(bar.id) }
                                         )
@@ -403,7 +417,7 @@ fun MasterToolsScreen(
                                         )
                                     }
                                     Text(
-                                        text = "Tap any tool bar below — 100% live & offline ₹0",
+                                        text = "Tap any tool bar below — Offline Editors + Cloud AI",
                                         color = Color(0xFFE0F2FE),
                                         fontSize = 11.sp
                                     )
@@ -418,13 +432,20 @@ fun MasterToolsScreen(
                                 verticalArrangement = Arrangement.spacedBy(9.dp)
                             ) {
                                 toolBars.forEach { bar ->
-                                    val spec = MasterToolAccessPolicy.specForTool(bar.id)
+                                    val isFreeAiPhotoBar = bar.id == MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN
+                                    val spec = if (isFreeAiPhotoBar) null else MasterToolAccessPolicy.specForTool(bar.id)
                                     val isUnlocked = isToolUnlockedNow(bar.id)
                                     MasterToolGlowingBar(
                                         item = bar,
                                         priceBadge = spec?.badgeText,
                                         isLocked = spec != null && !isUnlocked,
                                         isProUnlocked = spec != null && isUnlocked,
+                                        freeStatusText = if (isFreeAiPhotoBar) {
+                                            if (isUnlocked) "FREE AI PHOTO (DAILY LIMIT) • PRO VIDEO UNLOCKED"
+                                            else "FREE AI PHOTO (DAILY LIMIT) • PRO VIDEO"
+                                        } else {
+                                            "FREE • LIVE"
+                                        },
                                         showDashedLead = true,
                                         onClick = { launchToolById(bar.id) }
                                     )
@@ -445,7 +466,14 @@ fun MasterToolsScreen(
                     isToolUnlocked = { toolId -> isToolUnlockedNow(toolId) },
                     onProtectedAction = { toolId, action -> requestProtectedAction(toolId, action) },
                     onBack = { pageIndex = 0 },
-                    onOpenToolId = { launchToolById(it) }
+                    onOpenToolId = { launchToolById(it) },
+                    onOpenVideoScenes = {
+                        requestProtectedAction(MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN) {
+                            mediaGenInitialTab = 1
+                            mediaGenInitialPrompt = ""
+                            showMediaGenDialog = true
+                        }
+                    }
                 )
             }
         }
@@ -456,6 +484,15 @@ fun MasterToolsScreen(
         MasterAiMediaGeneratorDialog(
             viewModel = viewModel,
             initialPrompt = mediaGenInitialPrompt,
+            initialTab = mediaGenInitialTab,
+            isVideoTabUnlocked = isToolUnlockedNow(MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN),
+            onRequestUnlockVideo = {
+                showMediaGenDialog = false
+                requestProtectedAction(MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN) {
+                    mediaGenInitialTab = 1
+                    showMediaGenDialog = true
+                }
+            },
             onDismiss = { showMediaGenDialog = false }
         )
     }
@@ -470,6 +507,7 @@ fun MasterToolsScreen(
             viewModel = viewModel,
             onSendToMediaGenerator = { promptText ->
                 showPromptGenDialog = false
+                mediaGenInitialTab = 0
                 mediaGenInitialPrompt = promptText
                 showMediaGenDialog = true
             },
@@ -676,6 +714,7 @@ private fun MasterToolGlowingBar(
     priceBadge: String?,
     isLocked: Boolean,
     isProUnlocked: Boolean,
+    freeStatusText: String = "FREE • LIVE",
     showDashedLead: Boolean,
     onClick: () -> Unit
 ) {
@@ -758,10 +797,12 @@ private fun MasterToolGlowingBar(
                     }
                 } else {
                     Text(
-                        text = "FREE • LIVE",
-                        color = Color(0xFFBAE6FD),
+                        text = freeStatusText,
+                        color = Color(0xFF86EFAC),
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -856,7 +897,8 @@ private fun MasterToolsCapabilitiesPage2(
     isToolUnlocked: (String) -> Boolean,
     onProtectedAction: (String, () -> Unit) -> Unit,
     onBack: () -> Unit,
-    onOpenToolId: (String) -> Unit
+    onOpenToolId: (String) -> Unit,
+    onOpenVideoScenes: () -> Unit
 ) {
     val context = LocalContext.current
     fun openFactory(id: String) {
@@ -864,42 +906,46 @@ private fun MasterToolsCapabilitiesPage2(
         FactoryData.allFactories.find { it.id == id }?.let { viewModel.openStudioModal(it) }
     }
 
+    val currentOpenToolId by rememberUpdatedState(onOpenToolId)
+    val currentProtectedAction by rememberUpdatedState(onProtectedAction)
+    val currentOpenVideoScenes by rememberUpdatedState(onOpenVideoScenes)
+
     val capabilities = remember {
         listOf(
-            TopCapabilityShortcut("1", "AI Image Art", "HD Prompt Synthesis", Icons.Default.Image, Color(0xFF3B82F6), MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN) { onOpenToolId("ai_video_image_gen") },
-            TopCapabilityShortcut("2", "AI Video Scenes", "Script + Timeline", Icons.Default.MovieCreation, Color(0xFF38BDF8), MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN) { onOpenToolId("ai_video_image_gen") },
+            TopCapabilityShortcut("1", "AI Image Art", "Free Daily Limit • HD Art", Icons.Default.Image, Color(0xFF3B82F6), null) { currentOpenToolId("ai_video_image_gen") },
+            TopCapabilityShortcut("2", "AI Video Scenes", "Script + Timeline", Icons.Default.MovieCreation, Color(0xFF38BDF8), MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN) { currentOpenVideoScenes() },
             TopCapabilityShortcut("3", "Pro Photo Editor", "18 Pro Edit Tools", Icons.Default.PhotoCamera, Color(0xFF16A34A), MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR) {
-                onProtectedAction(MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR) { viewModel.togglePhotoEditorDialog(true) }
+                currentProtectedAction(MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR) { viewModel.togglePhotoEditorDialog(true) }
             },
             TopCapabilityShortcut("4", "Pro Video Studio", "LUTs & Speed Ramp", Icons.Default.Movie, Color(0xFFF59E0B), MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR) {
-                onProtectedAction(MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR) { viewModel.toggleVideoEditorDialog(true) }
+                currentProtectedAction(MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR) { viewModel.toggleVideoEditorDialog(true) }
             },
-            TopCapabilityShortcut("5", "Prompt Architect", "Video/Image/Code", Icons.Default.Psychology, Color(0xFF00E5FF)) { onOpenToolId("ai_prompt_generator") },
+            TopCapabilityShortcut("5", "Prompt Architect", "Video/Image/Code", Icons.Default.Psychology, Color(0xFF00E5FF)) { currentOpenToolId("ai_prompt_generator") },
             TopCapabilityShortcut("6", "Smart AI Chat", "Instant Answers", Icons.Default.SupportAgent, Color(0xFFEF4444)) { viewModel.setTab(NavigationTab.ASI_BOT) },
             TopCapabilityShortcut("7", "Voice 03 AI", "Hands-free Voice", Icons.Default.Mic, Color(0xFFEC4899)) { viewModel.setTab(NavigationTab.VOICE_03_AI) },
-            TopCapabilityShortcut("8", "Graphic Design", "Thumbnails & Posters", Icons.Default.Palette, Color(0xFFFACC15), MasterToolAccessPolicy.TOOL_ID_GRAPHIC_DESIGN) { onOpenToolId("ai_graphic_design") },
-            TopCapabilityShortcut("9", "03 AI Coding", "Kotlin/Python/HTML", Icons.Default.Code, Color(0xFF8B5CF6), MasterToolAccessPolicy.TOOL_ID_AI_CODING) { onOpenToolId("ai_coding") },
+            TopCapabilityShortcut("8", "Graphic Design", "Thumbnails & Posters", Icons.Default.Palette, Color(0xFFFACC15), MasterToolAccessPolicy.TOOL_ID_GRAPHIC_DESIGN) { currentOpenToolId("ai_graphic_design") },
+            TopCapabilityShortcut("9", "03 AI Coding", "Kotlin/Python/HTML", Icons.Default.Code, Color(0xFF8B5CF6), MasterToolAccessPolicy.TOOL_ID_AI_CODING) { currentOpenToolId("ai_coding") },
             TopCapabilityShortcut("10", "AI Work Agent", "Autonomous Tasks", Icons.Default.Workspaces, Color(0xFF06B6D4)) { viewModel.setTab(NavigationTab.AI_AGENT) },
             TopCapabilityShortcut("11", "Reels Viral Kit", "Hooks & Hashtags", Icons.Default.VideoLibrary, Color(0xFFF97316), "creator_viral_factory") {
-                onProtectedAction("creator_viral_factory") { openFactory("creator_viral_factory") }
+                currentProtectedAction("creator_viral_factory") { openFactory("creator_viral_factory") }
             },
             TopCapabilityShortcut("12", "UPI & QR Maker", "Bharat QR + Compress", Icons.Default.QrCode2, Color(0xFF22C55E)) { openFactory("qr_utility_studio") },
             TopCapabilityShortcut("13", "Photo to PDF", "Merge & Export PDF", Icons.Default.PictureAsPdf, Color(0xFFE11D48)) { openFactory("photo_to_pdf_factory") },
             TopCapabilityShortcut("14", "Doc OCR Scanner", "Scan Notes & Bills", Icons.Default.DocumentScanner, Color(0xFF38BDF8)) { openFactory("smart_doc_scanner") },
             TopCapabilityShortcut("15", "8+ Lang Translator", "Hindi/Bengali/Tamil", Icons.Default.Translate, Color(0xFFA855F7)) { openFactory("bharat_translator_factory") },
             TopCapabilityShortcut("16", "MSME & GST Hub", "Billing & Profit", Icons.Default.Storefront, Color(0xFF10B981), "startup_msme_launchpad") {
-                onProtectedAction("startup_msme_launchpad") { openFactory("startup_msme_launchpad") }
+                currentProtectedAction("startup_msme_launchpad") { openFactory("startup_msme_launchpad") }
             },
             TopCapabilityShortcut("17", "EMI & Khata Book", "Loan & Ledger", Icons.Default.Calculate, Color(0xFFF59E0B)) { openFactory("emi_khata_factory") },
             TopCapabilityShortcut("18", "UPI Scam Shield", "Detect Fraud Links", Icons.Default.Security, Color(0xFFEF4444)) { openFactory("upi_link_scam_shield") },
             TopCapabilityShortcut("19", "Password Vault", "Generate Strong Keys", Icons.Default.VpnKey, Color(0xFF0EA5E9), "password_breach_vault") {
-                onProtectedAction("password_breach_vault") { openFactory("password_breach_vault") }
+                currentProtectedAction("password_breach_vault") { openFactory("password_breach_vault") }
             },
             TopCapabilityShortcut("20", "AES Secret Vault", "Encrypt Local Notes", Icons.Default.Lock, Color(0xFF6366F1), "encrypted_secret_vault") {
-                onProtectedAction("encrypted_secret_vault") { openFactory("encrypted_secret_vault") }
+                currentProtectedAction("encrypted_secret_vault") { openFactory("encrypted_secret_vault") }
             },
             TopCapabilityShortcut("21", "Resume & Email", "Pro Job Writer", Icons.Default.EditNote, Color(0xFF14B8A6), "email_resume_copilot") {
-                onProtectedAction("email_resume_copilot") { openFactory("email_resume_copilot") }
+                currentProtectedAction("email_resume_copilot") { openFactory("email_resume_copilot") }
             },
             TopCapabilityShortcut("22", "Student Tutor", "Mock Quiz & Notes", Icons.Default.School, Color(0xFF8B5CF6)) { openFactory("student_exam_tutor") },
             TopCapabilityShortcut("23", "Kisan Mandi AI", "Crop & Weather Tips", Icons.Default.Grass, Color(0xFF22C55E)) { openFactory("bharat_agri_kisan") },
@@ -970,7 +1016,7 @@ private fun MasterToolsCapabilitiesPage2(
                         fontWeight = FontWeight.ExtraBold,
                         style = TextStyle(shadow = Shadow(Color.Black, Offset(0f, 1.5f), 4f))
                     )
-                    Text("03 Master Tools • 100% Working Offline", color = CyberGreen, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("03 Master Tools • Offline Editors + Cloud AI", color = CyberGreen, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 

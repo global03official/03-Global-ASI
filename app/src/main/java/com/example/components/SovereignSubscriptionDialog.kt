@@ -89,7 +89,7 @@ fun SovereignSubscriptionDialog(
             paymentViewModel = paymentViewModel,
             itemType = PaymentItemType.VIP_PLAN,
             itemKey = selectedTier.name,
-            itemTitle = "${selectedTier.title} (${selectedTier.period})",
+            itemTitle = "${selectedTier.title} • ${selectedTier.period}",
             amountInr = selectedTier.inrAmount().coerceAtLeast(1),
             onDismiss = { showDirectUpiCheckout = false },
             onPaymentUnlocked = { _, autoVerified ->
@@ -119,6 +119,9 @@ fun SovereignSubscriptionDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.88f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable { onDismiss() }
                 .padding(horizontal = 16.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center
@@ -194,10 +197,11 @@ fun SovereignSubscriptionDialog(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Active Entitlement & Play Connection Status Card
+                        // Active Entitlement & Store/Play Connection Status Card
                         val isConnected = billingState.connectionState == BillingConnectionState.CONNECTED
                         val hasLiveSkus = billingState.availableProductIds.isNotEmpty()
                         val statusColor = when {
+                            !storeInstallInfo.isPlayBillingSupported -> CyberGreen
                             hasLiveSkus -> CyberGreen
                             isConnected -> Color(0xFFFBBF24)
                             else -> Color(0xFF94A3B8)
@@ -231,14 +235,17 @@ fun SovereignSubscriptionDialog(
                                         },
                                         color = if (currentTier == SubscriptionTier.FREE) Color(0xFFFBBF24) else CyberGreen,
                                         fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = 15.sp,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(statusColor.copy(alpha = 0.16f))
                                             .border(1.dp, statusColor.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
                                     ) {
                                         Text(
                                             text = when {
@@ -250,7 +257,9 @@ fun SovereignSubscriptionDialog(
                                             },
                                             color = if (!storeInstallInfo.isPlayBillingSupported) CyberGreen else statusColor,
                                             fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -266,7 +275,7 @@ fun SovereignSubscriptionDialog(
                                 }
 
                                 Text(
-                                    text = if (!isConnected && !storeInstallInfo.isPlayBillingSupported) {
+                                    text = if (!storeInstallInfo.isPlayBillingSupported) {
                                         "${storeInstallInfo.displayName}: ${storeInstallInfo.summaryNote}"
                                     } else {
                                         billingState.statusMessage
@@ -276,7 +285,19 @@ fun SovereignSubscriptionDialog(
                                     lineHeight = 15.sp
                                 )
 
-                                if (!billingState.activeOrderId.isNullOrBlank()) {
+                                Text(
+                                    text = if (paymentViewModel.userProfileId.isNotBlank()) {
+                                        "03 Profile ID: ${paymentViewModel.userProfileId} (Required for VIP Payment Verify)"
+                                    } else {
+                                        "Sign in with Google at checkout to generate your unique 03 Profile ID"
+                                    },
+                                    color = CyberCyan,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("subscription_profile_id_label")
+                                )
+
+                                if (storeInstallInfo.isPlayBillingSupported && !billingState.activeOrderId.isNullOrBlank()) {
                                     Text(
                                         text = "Play Order ID: ${billingState.activeOrderId}",
                                         color = CyberCyan,
@@ -285,7 +306,7 @@ fun SovereignSubscriptionDialog(
                                     )
                                 }
 
-                                if (billingState.isPendingPurchase) {
+                                if (storeInstallInfo.isPlayBillingSupported && billingState.isPendingPurchase) {
                                     Text(
                                         text = "⏳ Pending transaction detected. Entitlement unlocks automatically once Google Play confirms payment.",
                                         color = Color(0xFFFBBF24),
@@ -295,38 +316,40 @@ fun SovereignSubscriptionDialog(
                             }
                         }
 
-                        // Billing Event Feedback Banner
-                        billingState.lastEventMessage?.let { eventMsg ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFF1F160A))
-                                    .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(12.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        // Billing Event Feedback Banner (relevant on Google Play builds or when Play entitlement is active)
+                        if (storeInstallInfo.isPlayBillingSupported || billingState.entitledTier != SubscriptionTier.FREE) {
+                            billingState.lastEventMessage?.let { eventMsg ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFF1F160A))
+                                        .border(1.dp, Color(0xFFF59E0B), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
                                 ) {
-                                    Text(
-                                        text = eventMsg,
-                                        color = Color(0xFFFDE68A),
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { viewModel.clearBillingMessage() },
-                                        modifier = Modifier.size(32.dp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "Dismiss billing message",
-                                            tint = Color(0xFFFDE68A),
-                                            modifier = Modifier.size(16.dp)
+                                        Text(
+                                            text = eventMsg,
+                                            color = Color(0xFFFDE68A),
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        IconButton(
+                                            onClick = { viewModel.clearBillingMessage() },
+                                            modifier = Modifier.size(48.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Dismiss billing message",
+                                                tint = Color(0xFFFDE68A),
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -391,10 +414,13 @@ fun SovereignSubscriptionDialog(
                                                 text = tier.title,
                                                 color = Color.White,
                                                 fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                lineHeight = 18.sp,
+                                                maxLines = 2,
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
                                             if (badgeText != null) {
-                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
                                                 Box(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(5.dp))
@@ -408,23 +434,31 @@ fun SovereignSubscriptionDialog(
                                                         text = badgeText,
                                                         color = if (isOwned) CyberGreen else Color(0xFFFBBF24),
                                                         fontSize = 9.sp,
-                                                        fontWeight = FontWeight.ExtraBold
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        maxLines = 1,
+                                                        softWrap = false
                                                     )
                                                 }
                                             }
                                         }
+
+                                        Spacer(modifier = Modifier.width(8.dp))
 
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
                                                 text = displayPrice,
                                                 color = Color(0xFFFBBF24),
                                                 fontSize = 16.sp,
-                                                fontWeight = FontWeight.ExtraBold
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                             Text(
                                                 text = tier.period,
                                                 color = Color(0xFF94A3B8),
-                                                fontSize = 9.5.sp
+                                                fontSize = 9.5.sp,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -436,13 +470,25 @@ fun SovereignSubscriptionDialog(
                                         lineHeight = 15.sp
                                     )
 
+                                    Text(
+                                        text = com.example.data.DailyQuotaPolicy.summaryLineFor(tier),
+                                        color = CyberCyan,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        lineHeight = 13.sp
+                                    )
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = if (storeInstallInfo.isPlayBillingSupported) "SKU: ${skuId ?: "-"}" else "28-Day Direct UPI Access",
+                                            text = when {
+                                                storeInstallInfo.isPlayBillingSupported -> "SKU: ${skuId ?: "-"}"
+                                                !tier.isSubscription -> "One-Time Lifetime Access"
+                                                else -> "28-Day Direct UPI Access"
+                                            },
                                             color = Color(0xFF64748B),
                                             fontSize = 9.5.sp
                                         )
@@ -454,7 +500,9 @@ fun SovereignSubscriptionDialog(
                                             },
                                             color = if (!storeInstallInfo.isPlayBillingSupported || isLiveOnPlay) CyberGreen else Color(0xFF64748B),
                                             fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -478,7 +526,10 @@ fun SovereignSubscriptionDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.AccountBalance,
                                             contentDescription = null,
@@ -494,9 +545,11 @@ fun SovereignSubscriptionDialog(
                                             },
                                             color = Color.White,
                                             fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 16.sp
                                         )
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Icon(
                                         imageVector = if (showFounderGuide) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                                         contentDescription = "Toggle founder guide",
@@ -557,8 +610,9 @@ fun SovereignSubscriptionDialog(
                             enabled = !isSelectedOwned,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .defaultMinSize(minHeight = 52.dp)
                                 .testTag("direct_upi_vip_buy_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = CyberGreen,
                                 contentColor = Color.Black,
@@ -577,10 +631,12 @@ fun SovereignSubscriptionDialog(
                                 text = if (isSelectedOwned) {
                                     "${selectedTier.title.uppercase()} IS ACTIVE"
                                 } else {
-                                    "PAY VIA PHONEPE / GPAY / PAYTM • $selectedPrice"
+                                    "PAY VIA UPI (PHONEPE / GPAY) • $selectedPrice"
                                 },
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -605,8 +661,9 @@ fun SovereignSubscriptionDialog(
                             enabled = !billingState.isBusy && !isSelectedOwned,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .defaultMinSize(minHeight = 52.dp)
                                 .testTag("play_billing_buy_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFFD97706),
                                 contentColor = Color.White,

@@ -114,6 +114,14 @@
           "type": "string",
           "description": "Transaction note prefix passed in UPI intent links."
         },
+        "paytmMid": {
+          "type": "string",
+          "description": "Paytm Business 20-character Merchant ID (MID) used for automated gateway verification."
+        },
+        "paytmGatewayUrl": {
+          "type": "string",
+          "description": "HTTPS base URL of the deployed Paytm verification backend server."
+        },
         "updatedByUid": {
           "type": "string",
           "description": "Founder UID who last updated the payout configuration."
@@ -142,6 +150,10 @@
         "userId": {
           "type": "string",
           "description": "UID of the authenticated user submitting the payment."
+        },
+        "userProfileId": {
+          "type": "string",
+          "description": "Deterministic 03 ASI Profile ID Number (ASI03-XXXXXXXX) bound to the user account."
         },
         "userEmail": {
           "type": "string",
@@ -218,6 +230,7 @@
       },
       "required": [
         "userId",
+        "userProfileId",
         "userEmail",
         "payerName",
         "itemType",

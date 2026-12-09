@@ -12,10 +12,11 @@ import com.example.components.photostudio.PhotoFilterSpec
 import com.example.util.PhotoAdjustments
 
 /**
- * All 18 main toolbar tools visible in the Video Studio screenshots (in exact order)
+ * All 19 main toolbar tools in Video Studio
  */
 enum class VideoStudioTool(val id: String, val label: String, val icon: ImageVector) {
     TRIM("trim", "TRIM", Icons.Default.ContentCut),
+    DELETE("delete", "DELETE", Icons.Default.Delete),
     MUSIC("music", "MUSIC", Icons.Default.MusicNote),
     FILTER("filter", "FILTER", Icons.Default.FilterTiltShift),
     EFFECT("effect", "EFFECT", Icons.Default.AutoFixHigh),
@@ -144,7 +145,7 @@ data class VideoClipItem(
     val id: String,
     val title: String,
     val uri: Uri? = null,
-    val sampleType: String = "03 Assistant", // "03 Assistant", "Hypersonic", "Cyberpunk"
+    val sampleType: String = "Welcome3D", // "Welcome3D", "Hypersonic", "Cyberpunk"
     val isPhotoClip: Boolean = false,
     val photoBitmap: Bitmap? = null,
     val rawDurationMs: Long = 15000L,

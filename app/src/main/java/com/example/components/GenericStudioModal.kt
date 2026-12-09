@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.components.worldclass.*
+import com.example.data.DailyQuotaBucket
 import com.example.data.FactoryItem
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
@@ -50,6 +51,7 @@ fun GenericStudioModal(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var isExecuting by remember { mutableStateOf(false) }
     var executionStatus by remember { mutableStateOf("READY FOR LIVE 03 AI RUN") }
     var latencyText by remember { mutableStateOf("ON-DEMAND") }
@@ -57,6 +59,17 @@ fun GenericStudioModal(
     var generatedOutput by remember { mutableStateOf<String?>(null) }
     var isErrorOutput by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
+    val localOnlyZeroCloudIds = remember {
+        setOf(
+            "qr_utility_studio",
+            "upi_link_scam_shield",
+            "password_breach_vault",
+            "encrypted_secret_vault",
+            "photo_to_pdf_factory",
+            "emi_khata_factory"
+        )
+    }
+    val usesCloudAi = factory.id !in localOnlyZeroCloudIds
     val isSelfContainedTool = factory.id in setOf(
         "creator_viral_factory",
         "qr_utility_studio",
@@ -82,6 +95,9 @@ fun GenericStudioModal(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.85f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable { onDismiss() }
                 .padding(16.dp),
             contentAlignment = Alignment.Center
@@ -192,7 +208,10 @@ fun GenericStudioModal(
                             }
                         }
 
-                        IconButton(onClick = onDismiss) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
                         }
                     }
@@ -231,6 +250,17 @@ fun GenericStudioModal(
                                     lineHeight = 17.sp
                                 )
                             }
+                        }
+
+                        if (usesCloudAi) {
+                            DailyQuotaCompactStrip(
+                                status = quotaState.vipAiLabs,
+                                tier = quotaState.tier,
+                                onUpgradeClick = {
+                                    onDismiss()
+                                    viewModel.toggleSubscriptionDialog(true)
+                                }
+                            )
                         }
 
                         // Specific Live Telemetry for the World-Class Factories
@@ -284,19 +314,19 @@ fun GenericStudioModal(
                                 BharatTranslatorSection(viewModel = viewModel)
                             }
                             "startup_msme_launchpad" -> {
-                                StartupMsmeLaunchpadSection()
+                                StartupMsmeLaunchpadSection(viewModel = viewModel)
                             }
                             "student_exam_tutor" -> {
-                                StudentExamTutorSection()
+                                StudentExamTutorSection(viewModel = viewModel)
                             }
                             "bharat_agri_kisan" -> {
-                                BharatAgriKisanSection()
+                                BharatAgriKisanSection(viewModel = viewModel)
                             }
                             "health_wellness_lab" -> {
-                                HealthWellnessLabSection()
+                                HealthWellnessLabSection(viewModel = viewModel)
                             }
                             "email_resume_copilot" -> {
-                                EmailResumeCopilotSection()
+                                EmailResumeCopilotSection(viewModel = viewModel)
                             }
                             "upi_link_scam_shield" -> {
                                 UpiScamDetectorSection()
@@ -472,6 +502,14 @@ fun GenericStudioModal(
                         Button(
                             onClick = {
                                 if (isExecuting) return@Button
+                                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                                if (!quota.allowed) {
+                                    isErrorOutput = true
+                                    executionStatus = "DAILY LIMIT REACHED"
+                                    latencyText = "${quota.dailyLimit}/DAY"
+                                    generatedOutput = quota.message
+                                    return@Button
+                                }
                                 CyberSoundEngine.playQuantumPulse(context)
                                 val directive = customPrompt.ifBlank {
                                     "Execute a complete, practical domain analysis and action plan for ${factory.title}"

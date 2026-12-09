@@ -1,6 +1,7 @@
 package com.example
 
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,7 +83,6 @@ fun MainApp(
     val showBiometricVaultDialog by viewModel.showBiometricVaultDialog.collectAsState()
     val showSecurityAuditDialog by viewModel.showSecurityAuditDialog.collectAsState()
     val showEmergencySosDialog by viewModel.showEmergencySosDialog.collectAsState()
-    val isQuickOrbActive by viewModel.isQuickOrbActive.collectAsState()
     val isBiometricVaultLockEnabled by viewModel.isBiometricVaultLockEnabled.collectAsState()
     val isScreenShieldEnabled by viewModel.isScreenShieldEnabled.collectAsState()
 
@@ -105,6 +105,14 @@ fun MainApp(
         onDispose {
             window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
+    }
+
+    val unlockedProToolsForQuota by paymentViewModel.unlockedProToolKeys.collectAsState()
+    LaunchedEffect(paymentViewModel.isVerifiedFounder, unlockedProToolsForQuota) {
+        viewModel.syncEntitlementContext(
+            isVerifiedFounder = paymentViewModel.isVerifiedFounder,
+            unlockedProToolKeys = unlockedProToolsForQuota
+        )
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -283,9 +291,9 @@ fun MainApp(
         },
         bottomBar = {
             if (!hideBottomBar) {
-                // 5 Bottom Navigation Items matching all screenshots
-                NavigationBar(
-                    containerColor = Color(0xFF050E18),
+                // 7 Bottom Navigation Items: 03 Omniscient Orb placed right between Studios & 03 Master Tools
+                Surface(
+                    color = Color(0xFF050E18),
                     tonalElevation = 8.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -293,95 +301,183 @@ fun MainApp(
                         .border(1.dp, Color(0xFF0F243A), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
                         .testTag("main_bottom_nav_bar")
                 ) {
-                    val tabs = listOf(
-                        Triple(NavigationTab.FACTORIES, "Factories", Icons.Default.GridView),
-                        Triple(NavigationTab.STUDIOS, "Studios", Icons.Default.Movie),
-                        Triple(NavigationTab.MASTER_TOOLS, "03 Master Tools", Icons.Default.AutoFixHigh),
-                        Triple(NavigationTab.ASI_MATRIX, "ASI Matrix", Icons.Default.Hub),
-                        Triple(NavigationTab.ASI_BOT, "03 ASI Bot", Icons.Default.AutoAwesome),
-                        Triple(NavigationTab.VOICE_03_AI, "03 AI", Icons.Default.Mic)
-                    )
-
-                    tabs.forEach { (tab, label, icon) ->
-                        val isSelected = currentTab == tab
-                        NavigationBarItem(
-                            selected = isSelected,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BottomDockItem(
+                            selected = currentTab == NavigationTab.FACTORIES && !showOmniscientOrb,
+                            label = "Factories",
+                            testTag = "nav_tab_factories",
                             onClick = {
                                 CyberSoundEngine.playTactileChime(context)
-                                viewModel.setTab(tab)
+                                viewModel.setTab(NavigationTab.FACTORIES)
                             },
-                            icon = {
-                                if (tab == NavigationTab.VOICE_03_AI) {
-                                    // Special glowing circular rainbow icon for 03 AI
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                1.5.dp,
-                                                Brush.sweepGradient(listOf(CyberPink, CyberYellow, CyberGreen, CyberCyan, CyberPink)),
-                                                CircleShape
-                                            )
-                                            .background(if (isSelected) Color(0xFF0A3252) else Color(0xFF07243B)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isSelected) Icons.Default.GraphicEq else Icons.Default.Mic,
-                                            contentDescription = label,
-                                            tint = if (isSelected) CyberCyan else Color.White,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                } else if (tab == NavigationTab.MASTER_TOOLS) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .border(
-                                                1.5.dp,
-                                                Brush.linearGradient(listOf(Color(0xFFEF4444), CyberCyan)),
-                                                RoundedCornerShape(8.dp)
-                                            )
-                                            .background(if (isSelected) Color(0xFF3F121D) else Color(0xFF141D2B)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = label,
-                                            tint = if (isSelected) Color(0xFFFCA5A5) else Color(0xFFE2E8F0),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = if (isSelected) CyberCyan else Color(0xFF64748B),
-                                        modifier = Modifier.size(20.dp)
+                            modifier = Modifier.weight(1f)
+                        ) { selected ->
+                            Icon(
+                                imageVector = Icons.Default.GridView,
+                                contentDescription = "Factories",
+                                tint = if (selected) CyberCyan else Color(0xFF64748B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        BottomDockItem(
+                            selected = currentTab == NavigationTab.STUDIOS && !showOmniscientOrb,
+                            label = "Studios",
+                            testTag = "nav_tab_studios",
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                viewModel.setTab(NavigationTab.STUDIOS)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { selected ->
+                            Icon(
+                                imageVector = Icons.Default.Movie,
+                                contentDescription = "Studios",
+                                tint = if (selected) CyberCyan else Color(0xFF64748B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        // 03 Omniscient Orb Quick Menu Dock Button (between Studios & 03 Master Tools)
+                        BottomDockItem(
+                            selected = showOmniscientOrb,
+                            label = "03 Menu",
+                            testTag = "nav_tab_omniscient_orb",
+                            onClick = {
+                                CyberSoundEngine.playQuantumPulse(context)
+                                viewModel.toggleOmniscientOrbDialog(true)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { _ ->
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        1.8.dp,
+                                        Brush.sweepGradient(listOf(CyberPink, CyberYellow, CyberGreen, CyberCyan, CyberPink)),
+                                        CircleShape
                                     )
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = label,
-                                    color = when {
-                                        isSelected && tab == NavigationTab.MASTER_TOOLS -> Color(0xFFFCA5A5)
-                                        isSelected -> CyberCyan
-                                        else -> Color(0xFF64748B)
-                                    },
-                                    fontSize = 8.5.sp,
-                                    lineHeight = 9.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    .background(Color(0xFF050811)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.logo_03_global_asi),
+                                    contentDescription = "03 Omniscient Orb Menu",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(1.5.dp)
+                                        .clip(CircleShape)
                                 )
+                            }
+                        }
+
+                        BottomDockItem(
+                            selected = currentTab == NavigationTab.MASTER_TOOLS && !showOmniscientOrb,
+                            label = "03 Master Tools",
+                            isMasterTools = true,
+                            testTag = "nav_tab_master_tools",
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                viewModel.setTab(NavigationTab.MASTER_TOOLS)
                             },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = if (tab == NavigationTab.MASTER_TOOLS) Color(0xFF31101C) else Color(0xFF082740)
-                            ),
-                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                        )
+                            modifier = Modifier.weight(1f)
+                        ) { selected ->
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .border(
+                                        1.5.dp,
+                                        Brush.linearGradient(listOf(Color(0xFFEF4444), CyberCyan)),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .background(if (selected) Color(0xFF3F121D) else Color(0xFF141D2B)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoFixHigh,
+                                    contentDescription = "03 Master Tools",
+                                    tint = if (selected) Color(0xFFFCA5A5) else Color(0xFFE2E8F0),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+
+                        BottomDockItem(
+                            selected = currentTab == NavigationTab.ASI_MATRIX && !showOmniscientOrb,
+                            label = "ASI Matrix",
+                            testTag = "nav_tab_asi_matrix",
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                viewModel.setTab(NavigationTab.ASI_MATRIX)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { selected ->
+                            Icon(
+                                imageVector = Icons.Default.Hub,
+                                contentDescription = "ASI Matrix",
+                                tint = if (selected) CyberCyan else Color(0xFF64748B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        BottomDockItem(
+                            selected = currentTab == NavigationTab.ASI_BOT && !showOmniscientOrb,
+                            label = "03 ASI Bot",
+                            testTag = "nav_tab_asi_bot",
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                viewModel.setTab(NavigationTab.ASI_BOT)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { selected ->
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = "03 ASI Bot",
+                                tint = if (selected) CyberCyan else Color(0xFF64748B),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        BottomDockItem(
+                            selected = currentTab == NavigationTab.VOICE_03_AI && !showOmniscientOrb,
+                            label = "03 AI",
+                            testTag = "nav_tab_voice_03_ai",
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                viewModel.setTab(NavigationTab.VOICE_03_AI)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { selected ->
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        1.5.dp,
+                                        Brush.sweepGradient(listOf(CyberPink, CyberYellow, CyberGreen, CyberCyan, CyberPink)),
+                                        CircleShape
+                                    )
+                                    .background(if (selected) Color(0xFF0A3252) else Color(0xFF07243B)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) Icons.Default.GraphicEq else Icons.Default.Mic,
+                                    contentDescription = "03 AI",
+                                    tint = if (selected) CyberCyan else Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -392,6 +488,9 @@ fun MainApp(
                 .fillMaxSize()
                 .padding(padding)
         ) {
+            BackHandler(enabled = currentTab != NavigationTab.FACTORIES) {
+                viewModel.navigateBack()
+            }
             when (currentTab) {
                 NavigationTab.FACTORIES -> FactoriesScreen(
                     viewModel = viewModel,
@@ -407,38 +506,6 @@ fun MainApp(
                 NavigationTab.AI_AGENT -> AiAgentWorkspaceScreen(viewModel = viewModel, paymentViewModel = paymentViewModel)
             }
 
-            // Floating Omniscient Orb FAB [0.3] in bottom right (Screenshots 4, 6 & 03 AI)
-            if (!hideBottomBar && isQuickOrbActive) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = 16.dp, end = 16.dp)
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .border(
-                            2.5.dp,
-                            Brush.sweepGradient(listOf(CyberPink, CyberYellow, CyberGreen, CyberCyan, CyberPink)),
-                            CircleShape
-                        )
-                        .background(Color(0xFF050811))
-                        .clickable {
-                            CyberSoundEngine.playQuantumPulse(context)
-                            viewModel.toggleOmniscientOrbDialog(true)
-                        }
-                        .testTag("floating_omniscient_orb_fab"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.logo_03_global_asi),
-                        contentDescription = "03 Omniscient Orb",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(2.dp)
-                            .clip(CircleShape)
-                    )
-                }
-            }
         }
     }
 
@@ -511,6 +578,7 @@ fun MainApp(
     // Neural Vision HUD Scanner Dialog
     if (showVisionDialog) {
         NeuralVisionDialog(
+            viewModel = viewModel,
             onDismiss = { viewModel.toggleNeuralVisionDialog(false) }
         )
     }
@@ -548,7 +616,7 @@ fun MainApp(
     }
 
     if (showSatelliteDialog) {
-        SatelliteConstellationDialog(onDismiss = { viewModel.toggleSatelliteDialog(false) })
+        SatelliteConstellationDialog(viewModel = viewModel, onDismiss = { viewModel.toggleSatelliteDialog(false) })
     }
 
     if (showNeuralBciDialog) {
@@ -556,7 +624,7 @@ fun MainApp(
     }
 
     if (showWarRoomDialog) {
-        WarRoomDialog(onDismiss = { viewModel.toggleWarRoomDialog(false) })
+        WarRoomDialog(viewModel = viewModel, onDismiss = { viewModel.toggleWarRoomDialog(false) })
     }
 
     if (showSoundSynthesizerDialog) {
@@ -564,7 +632,7 @@ fun MainApp(
     }
 
     if (showGlobeDialog) {
-        PlanetaryGlobeDialog(onDismiss = { viewModel.toggleGlobeDialog(false) })
+        PlanetaryGlobeDialog(viewModel = viewModel, onDismiss = { viewModel.toggleGlobeDialog(false) })
     }
 
     if (showSupremacyMatrixDialog) {
@@ -663,19 +731,26 @@ fun MainApp(
                 )
             }
         }
-    } else if (activeStudioModal != null) {
-        val modalFactory = activeStudioModal!!
-        val modalAllowed = MasterToolAccessPolicy.isToolUnlocked(modalFactory.id, currentVipTier, unlockedProTools, isFounderUser)
-        if (modalAllowed) {
-            if (modalFactory.id in sensitiveStudioVaultIds) {
-                ProtectedSensitiveVaultHost(
-                    vaultKey = modalFactory.id,
-                    title = modalFactory.title,
-                    subtitle = "Verify fingerprint or device PIN to access secret vault",
-                    lockEnabled = isBiometricVaultLockEnabled,
-                    authenticator = vaultAuthenticator,
-                    onCancel = { viewModel.closeStudioModal() }
-                ) {
+    } else {
+        activeStudioModal?.let { modalFactory ->
+            val modalAllowed = MasterToolAccessPolicy.isToolUnlocked(modalFactory.id, currentVipTier, unlockedProTools, isFounderUser)
+            if (modalAllowed) {
+                if (modalFactory.id in sensitiveStudioVaultIds) {
+                    ProtectedSensitiveVaultHost(
+                        vaultKey = modalFactory.id,
+                        title = modalFactory.title,
+                        subtitle = "Verify fingerprint or device PIN to access secret vault",
+                        lockEnabled = isBiometricVaultLockEnabled,
+                        authenticator = vaultAuthenticator,
+                        onCancel = { viewModel.closeStudioModal() }
+                    ) {
+                        GenericStudioModal(
+                            factory = modalFactory,
+                            viewModel = viewModel,
+                            onDismiss = { viewModel.closeStudioModal() }
+                        )
+                    }
+                } else {
                     GenericStudioModal(
                         factory = modalFactory,
                         viewModel = viewModel,
@@ -683,21 +758,15 @@ fun MainApp(
                     )
                 }
             } else {
-                GenericStudioModal(
-                    factory = modalFactory,
-                    viewModel = viewModel,
-                    onDismiss = { viewModel.closeStudioModal() }
-                )
-            }
-        } else {
-            MasterToolAccessPolicy.specForTool(modalFactory.id)?.let { spec ->
-                MasterToolUnlockDialog(
-                    spec = spec,
-                    viewModel = viewModel,
-                    paymentViewModel = paymentViewModel,
-                    onUnlockedAndOpenTool = { /* Auto-recomposes into GenericStudioModal once unlocked */ },
-                    onDismiss = { viewModel.closeStudioModal() }
-                )
+                MasterToolAccessPolicy.specForTool(modalFactory.id)?.let { spec ->
+                    MasterToolUnlockDialog(
+                        spec = spec,
+                        viewModel = viewModel,
+                        paymentViewModel = paymentViewModel,
+                        onUnlockedAndOpenTool = { /* Auto-recomposes into GenericStudioModal once unlocked */ },
+                        onDismiss = { viewModel.closeStudioModal() }
+                    )
+                }
             }
         }
     }
@@ -788,9 +857,9 @@ private fun ProtectedSensitiveVaultHost(
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center
                         )
-                        if (!authError.isNullOrBlank()) {
+                        authError?.takeIf { it.isNotBlank() }?.let { errMsg ->
                             Text(
-                                text = authError!!,
+                                text = errMsg,
                                 color = Color(0xFFFCA5A5),
                                 fontSize = 11.5.sp,
                                 textAlign = TextAlign.Center
@@ -830,6 +899,61 @@ private fun ProtectedSensitiveVaultHost(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun BottomDockItem(
+    selected: Boolean,
+    label: String,
+    testTag: String,
+    isMasterTools: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconContent: @Composable (Boolean) -> Unit
+) {
+    val bgColor = when {
+        selected && isMasterTools -> Color(0xFF31101C)
+        selected -> Color(0xFF082740)
+        else -> Color.Transparent
+    }
+    val textColor = when {
+        selected && isMasterTools -> Color(0xFFFCA5A5)
+        selected -> CyberCyan
+        else -> Color(0xFF94A3B8)
+    }
+    Box(
+        modifier = modifier
+            .defaultMinSize(minHeight = 52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier.height(28.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                iconContent(selected)
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                color = textColor,
+                fontSize = 8.sp,
+                lineHeight = 9.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

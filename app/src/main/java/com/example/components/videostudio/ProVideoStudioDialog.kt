@@ -11,6 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,14 +44,21 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +72,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun ProVideoStudioDialog(
@@ -69,7 +86,7 @@ fun ProVideoStudioDialog(
 
     var project by remember {
         mutableStateOf(
-            VideoProjectState(clips = VideoStudioEngine.buildDefaultSampleClips())
+            VideoProjectState(clips = emptyList())
         )
     }
     var undoStack by remember { mutableStateOf<List<VideoProjectState>>(emptyList()) }
@@ -374,7 +391,12 @@ fun ProVideoStudioDialog(
                     Button(
                         onClick = {
                             isPlaying = false
-                            showExportModal = true
+                            if (project.clips.isEmpty()) {
+                                Toast.makeText(context, "Please select a video or photo from Gallery first", Toast.LENGTH_SHORT).show()
+                                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                            } else {
+                                showExportModal = true
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
                         shape = RoundedCornerShape(6.dp),
@@ -395,37 +417,48 @@ fun ProVideoStudioDialog(
                     .onSizeChanged { previewCanvasSize = it },
                 contentAlignment = Alignment.Center
             ) {
-                previewFrame?.let { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = "Video Frame Preview",
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(project.textLayers.size, project.stickerLayers.size, project.pipLayer) {
-                                detectDragGestures { change, dragAmount ->
-                                    if (project.pipLayer != null && activeTool == VideoStudioTool.PIP) {
-                                        change.consume()
-                                        val pip = project.pipLayer!!
-                                        val nx = (pip.xNorm + dragAmount.x / previewCanvasSize.width.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
-                                        val ny = (pip.yNorm + dragAmount.y / previewCanvasSize.height.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
-                                        project = project.copy(pipLayer = pip.copy(xNorm = nx, yNorm = ny))
-                                    } else if (project.textLayers.isNotEmpty() && activeTool == VideoStudioTool.TEXT) {
-                                        change.consume()
-                                        val last = project.textLayers.last()
-                                        val nx = (last.xNorm + dragAmount.x / previewCanvasSize.width.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
-                                        val ny = (last.yNorm + dragAmount.y / previewCanvasSize.height.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
-                                        project = project.copy(textLayers = project.textLayers.dropLast(1) + last.copy(xNorm = nx, yNorm = ny))
-                                    } else if (project.stickerLayers.isNotEmpty() && activeTool == VideoStudioTool.STICKER) {
-                                        change.consume()
-                                        val last = project.stickerLayers.last()
-                                        val nx = (last.xNorm + dragAmount.x / previewCanvasSize.width.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
-                                        val ny = (last.yNorm + dragAmount.y / previewCanvasSize.height.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
-                                        project = project.copy(stickerLayers = project.stickerLayers.dropLast(1) + last.copy(xNorm = nx, yNorm = ny))
-                                    }
-                                }
-                            },
-                        contentScale = ContentScale.Fit
+                if (project.clips.isEmpty()) {
+                    Welcome03ThreeDStage(
+                        onSelectVideo = {
+                            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        },
+                        onSelectPhoto = {
+                            photoClipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
                     )
+                } else {
+                    previewFrame?.let { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Video Frame Preview",
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(project.textLayers.size, project.stickerLayers.size, project.pipLayer) {
+                                    detectDragGestures { change, dragAmount ->
+                                        val pip = project.pipLayer
+                                        if (pip != null && activeTool == VideoStudioTool.PIP) {
+                                            change.consume()
+                                            val nx = (pip.xNorm + dragAmount.x / previewCanvasSize.width.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                                            val ny = (pip.yNorm + dragAmount.y / previewCanvasSize.height.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                                            project = project.copy(pipLayer = pip.copy(xNorm = nx, yNorm = ny))
+                                        } else if (project.textLayers.isNotEmpty() && activeTool == VideoStudioTool.TEXT) {
+                                            change.consume()
+                                            val last = project.textLayers.last()
+                                            val nx = (last.xNorm + dragAmount.x / previewCanvasSize.width.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                                            val ny = (last.yNorm + dragAmount.y / previewCanvasSize.height.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                                            project = project.copy(textLayers = project.textLayers.dropLast(1) + last.copy(xNorm = nx, yNorm = ny))
+                                        } else if (project.stickerLayers.isNotEmpty() && activeTool == VideoStudioTool.STICKER) {
+                                            change.consume()
+                                            val last = project.stickerLayers.last()
+                                            val nx = (last.xNorm + dragAmount.x / previewCanvasSize.width.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                                            val ny = (last.yNorm + dragAmount.y / previewCanvasSize.height.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
+                                            project = project.copy(stickerLayers = project.stickerLayers.dropLast(1) + last.copy(xNorm = nx, yNorm = ny))
+                                        }
+                                    }
+                                },
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
 
                 // Fullscreen exit & playback controls
@@ -561,7 +594,8 @@ fun ProVideoStudioDialog(
                 HorizontalDivider(color = Color(0xFFF3F4F6))
 
                 // BOTTOM PANEL AREA
-                if (activeTool == VideoStudioTool.FILTER) {
+                val currentTool = activeTool
+                if (currentTool == VideoStudioTool.FILTER) {
                     VideoStudioFilterAdjustSheet(
                         sampleFrameBitmap = previewFrame,
                         project = project,
@@ -581,9 +615,9 @@ fun ProVideoStudioDialog(
                             isCompareOriginal = false
                         }
                     )
-                } else if (activeTool != null) {
+                } else if (currentTool != null) {
                     VideoStudioActiveToolPanel(
-                        tool = activeTool!!,
+                        tool = currentTool,
                         project = project,
                         activeClipIndex = activeClipIndex,
                         currentPlayheadMs = currentPlayheadMs,
@@ -618,10 +652,19 @@ fun ProVideoStudioDialog(
                             }
                         },
                         onDeleteActiveClip = {
-                            if (project.clips.size > 1) {
+                            if (project.clips.isNotEmpty() && activeClipIndex in project.clips.indices) {
+                                isPlaying = false
                                 val updated = project.clips.toMutableList().apply { removeAt(activeClipIndex) }
-                                activeClipIndex = activeClipIndex.coerceAtMost(updated.lastIndex)
+                                activeClipIndex = if (updated.isEmpty()) 0 else activeClipIndex.coerceAtMost(updated.lastIndex)
                                 commitProject(project.copy(clips = updated), true)
+                            }
+                        },
+                        onDeleteAllClips = {
+                            if (project.clips.isNotEmpty()) {
+                                isPlaying = false
+                                activeClipIndex = 0
+                                currentPlayheadMs = 0L
+                                commitProject(project.copy(clips = emptyList()), true)
                             }
                         },
                         onDuplicateActiveClip = {
@@ -651,10 +694,13 @@ fun ProVideoStudioDialog(
                         onPickAudioFile = {
                             audioPicker.launch(arrayOf("audio/*"))
                         },
+                        onPickVideoFromGallery = {
+                            videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        },
                         onCloseTool = { activeTool = null }
                     )
                 } else {
-                    // MAIN 18-TOOL STRIP (Screenshots 1, 2, 4)
+                    // MAIN 19-TOOL STRIP (including DELETE tool)
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -664,6 +710,7 @@ fun ProVideoStudioDialog(
                         horizontalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         items(VideoStudioTool.entries) { tool ->
+                            val isDeleteTool = tool == VideoStudioTool.DELETE
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
@@ -675,7 +722,7 @@ fun ProVideoStudioDialog(
                                     Icon(
                                         imageVector = tool.icon,
                                         contentDescription = tool.label,
-                                        tint = VideoStudioAccent,
+                                        tint = if (isDeleteTool) Color(0xFFDC2626) else VideoStudioAccent,
                                         modifier = Modifier.size(25.dp)
                                     )
                                     if (tool == VideoStudioTool.MUSIC) {
@@ -691,7 +738,7 @@ fun ProVideoStudioDialog(
                                 Spacer(modifier = Modifier.height(5.dp))
                                 Text(
                                     text = tool.label,
-                                    color = Color(0xFF9A3412),
+                                    color = if (isDeleteTool) Color(0xFFB91C1C) else Color(0xFF9A3412),
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -906,13 +953,18 @@ fun ProVideoStudioDialog(
         }
     }
 
-    // Add Clip (+) Modal Dialog
+    // Add Clip (+) Modal Dialog — Direct Gallery Selection
     if (showAddClipSheet) {
         AlertDialog(
             onDismissRequest = { showAddClipSheet = false },
-            title = { Text("Add Video or Photo Clip", fontWeight = FontWeight.Bold) },
+            title = { Text("Select Media from Gallery", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Choose a video or photo from your phone Gallery to edit on the timeline:",
+                        fontSize = 12.sp,
+                        color = Color(0xFF4B5563)
+                    )
                     Button(
                         onClick = {
                             showAddClipSheet = false
@@ -923,7 +975,7 @@ fun ProVideoStudioDialog(
                     ) {
                         Icon(Icons.Default.VideoLibrary, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Pick Real Video from Gallery")
+                        Text("Select Video from Gallery")
                     }
                     OutlinedButton(
                         onClick = {
@@ -934,29 +986,7 @@ fun ProVideoStudioDialog(
                     ) {
                         Icon(Icons.Default.Image, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Add Photo as 5s Animated Clip")
-                    }
-                    HorizontalDivider()
-                    Text("Or insert 03 Studio Sample Clips:", fontSize = 12.sp, color = Color(0xFF6B7280))
-                    listOf("03 Assistant", "Hypersonic", "Cyberpunk").forEach { sType ->
-                        OutlinedButton(
-                            onClick = {
-                                showAddClipSheet = false
-                                val newClip = VideoClipItem(
-                                    id = UUID.randomUUID().toString(),
-                                    title = "$sType Clip",
-                                    sampleType = sType,
-                                    rawDurationMs = 6000L,
-                                    trimEndMs = 6000L,
-                                    thumbnails = (0..3).map { i -> VideoStudioEngine.createSampleVideoFrame(sType, i * 1500L, 120, 160) }
-                                )
-                                commitProject(project.copy(clips = project.clips + newClip), true)
-                                activeClipIndex = project.clips.lastIndex
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("+ Sample: $sType")
-                        }
+                        Text("Select Photo as 5s Animated Clip")
                     }
                 }
             },
@@ -1088,9 +1118,9 @@ fun ProVideoStudioDialog(
             title = { Text("03 Pro Video Studio Guide", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "• Tap (+) to add real videos or photos from Gallery.\n" +
-                    "• Tap any of the 18 tools (TRIM, MUSIC, FILTER, EFFECT, TEXT, STICKER, PIP, TEMPLATE, SPEED, ENHANCE, CAPTIONS, BG, AI TRIM, RECORD, VOLUME, ROTATE, FLIP, CROP).\n" +
-                    "• Tap ⇄ between clips to set Transitions.\n" +
+                    "• Tap the 3D WELCOME TO 03 screen or (+) to select real videos or photos from Gallery.\n" +
+                    "• Tap any of the 19 tools (TRIM, DELETE, MUSIC, FILTER, EFFECT, TEXT, STICKER, PIP, TEMPLATE, SPEED, ENHANCE, CAPTIONS, BG, AI TRIM, RECORD, VOLUME, ROTATE, FLIP, CROP).\n" +
+                    "• Use DELETE to remove selected clips, layers, or tracks anytime (Undo supported).\n" +
                     "• Tap SAVE to encode a real H.264 MP4 directly to your Gallery.",
                     fontSize = 12.5.sp
                 )
@@ -1099,5 +1129,230 @@ fun ProVideoStudioDialog(
                 TextButton(onClick = { showHelpDialog = false }) { Text("Got It") }
             }
         )
+    }
+}
+
+@Composable
+private fun Welcome03ThreeDStage(
+    onSelectVideo: () -> Unit,
+    onSelectPhoto: () -> Unit
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "welcome_3d_stage")
+    val tiltY by infiniteTransition.animateFloat(
+        initialValue = -10f,
+        targetValue = 10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "tilt_y"
+    )
+    val tiltX by infiniteTransition.animateFloat(
+        initialValue = 4f,
+        targetValue = -4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "tilt_x"
+    )
+    val gridPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "grid_phase"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(12.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF030712), Color(0xFF0A1628), Color(0xFF130B24))
+                )
+            )
+            .border(
+                width = 1.5.dp,
+                brush = Brush.linearGradient(listOf(Color(0xFF00E5FF), VideoStudioAccent, Color(0xFFA855F7))),
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable { onSelectVideo() }
+            .testTag("video_welcome_3d_stage"),
+        contentAlignment = Alignment.Center
+    ) {
+        // 3D Vanishing-point floor grid + orbiting holographic rings
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val hy = size.height * 0.58f
+            val gridColor = Color(0xFF00E5FF).copy(alpha = 0.22f)
+            for (i in -6..6) {
+                drawLine(
+                    color = gridColor,
+                    start = Offset(cx + i * size.width * 0.05f, hy),
+                    end = Offset(cx + i * size.width * 0.36f, size.height),
+                    strokeWidth = 1.5f
+                )
+            }
+            for (r in 1..7) {
+                val f = ((r / 7f + gridPhase) % 1f)
+                val y = hy + (size.height - hy) * (f * f)
+                drawLine(
+                    color = gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(size.width, y),
+                    strokeWidth = 1.5f
+                )
+            }
+
+            // Ambient 3D halo
+            val centerY = size.height * 0.40f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0x5500E5FF),
+                        Color(0x28FF5722),
+                        Color.Transparent
+                    ),
+                    center = Offset(cx, centerY),
+                    radius = size.minDimension * 0.48f
+                ),
+                center = Offset(cx, centerY),
+                radius = size.minDimension * 0.48f
+            )
+
+            // Orbiting 3D rings
+            val rx = size.minDimension * 0.36f
+            val ry = rx * 0.34f
+            val angleRad = gridPhase * Math.PI * 2.0
+            val dotX = cx + (rx * cos(angleRad)).toFloat()
+            val dotY = centerY + (ry * sin(angleRad)).toFloat()
+            drawOval(
+                color = Color(0x8800E5FF),
+                topLeft = Offset(cx - rx, centerY - ry),
+                size = androidx.compose.ui.geometry.Size(rx * 2f, ry * 2f),
+                style = Stroke(width = 2.5f)
+            )
+            drawCircle(
+                color = Color(0xFFFF5722),
+                radius = 5.dp.toPx(),
+                center = Offset(dotX, dotY)
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        ) {
+            // 3D Perspective Extruded "WELCOME TO 03" Block
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.graphicsLayer {
+                    rotationY = tiltY
+                    rotationX = tiltX
+                    cameraDistance = 12f * density
+                }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    // 3D depth back layers
+                    Text(
+                        text = "WELCOME TO",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 4.sp,
+                        color = Color(0xFF0C4A6E),
+                        modifier = Modifier.offset(x = 3.dp, y = 3.dp)
+                    )
+                    Text(
+                        text = "WELCOME TO",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 4.sp,
+                        style = TextStyle(
+                            brush = Brush.linearGradient(listOf(Color(0xFF67E8F9), Color.White, Color(0xFFFDBA74))),
+                            shadow = Shadow(color = Color(0xAA00E5FF), offset = Offset(0f, 3f), blurRadius = 12f)
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Box(contentAlignment = Alignment.Center) {
+                    // Multi-step 3D extrusion depth for "03"
+                    Text(
+                        text = "03",
+                        fontSize = 74.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF082F49),
+                        modifier = Modifier.offset(x = 6.dp, y = 6.dp)
+                    )
+                    Text(
+                        text = "03",
+                        fontSize = 74.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF9A3412),
+                        modifier = Modifier.offset(x = 3.dp, y = 3.dp)
+                    )
+                    Text(
+                        text = "03",
+                        fontSize = 74.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = TextStyle(
+                            brush = Brush.linearGradient(
+                                listOf(Color(0xFF00E5FF), Color.White, VideoStudioAccent)
+                            ),
+                            shadow = Shadow(color = Color(0xCC00E5FF), offset = Offset(0f, 4f), blurRadius = 20f)
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Button(
+                onClick = onSelectVideo,
+                colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                modifier = Modifier.testTag("welcome_select_video_button")
+            ) {
+                Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Select Video from Gallery",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0F172A).copy(alpha = 0.88f))
+                        .border(1.dp, Color(0xFF1E3A5F), RoundedCornerShape(10.dp))
+                        .clickable { onSelectPhoto() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "+ Photo Clip (5s)",
+                        color = Color(0xFFBAE6FD),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
     }
 }

@@ -260,6 +260,7 @@ fun MasterGraphicDesignStudioDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
 
     var templateType by remember { mutableStateOf("YouTube Thumbnail") }
     var headline by remember { mutableStateOf("03 GLOBAL ASI POWERHOUSE") }
@@ -310,7 +311,18 @@ fun MasterGraphicDesignStudioDialog(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+
+                com.example.components.DailyQuotaCompactStrip(
+                    status = quotaState.vipAiLabs,
+                    tier = quotaState.tier,
+                    onUpgradeClick = {
+                        onDismiss()
+                        viewModel.toggleSubscriptionDialog(true)
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -355,6 +367,11 @@ fun MasterGraphicDesignStudioDialog(
 
                     OutlinedButton(
                         onClick = {
+                            val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.VIP_AI_LABS)
+                            if (!quota.allowed) {
+                                Toast.makeText(context, quota.message, Toast.LENGTH_LONG).show()
+                                return@OutlinedButton
+                            }
                             CyberSoundEngine.playQuantumPulse(context)
                             scope.launch {
                                 isAiWritingCopy = true
@@ -471,6 +488,7 @@ fun MasterAiCodingStudioDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var language by remember { mutableStateOf("Kotlin (Compose)") }
     var requirement by remember { mutableStateOf("Interactive Feature Card with Action Button") }
     var isGenerating by remember { mutableStateOf(false) }
@@ -511,7 +529,18 @@ fun MasterAiCodingStudioDialog(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+
+                com.example.components.DailyQuotaCompactStrip(
+                    status = quotaState.agentAndCode,
+                    tier = quotaState.tier,
+                    onUpgradeClick = {
+                        onDismiss()
+                        viewModel.toggleSubscriptionDialog(true)
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -540,6 +569,11 @@ fun MasterAiCodingStudioDialog(
                             val req = requirement.trim()
                             if (req.isEmpty()) {
                                 Toast.makeText(context, "Describe the code requirement first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.AGENT_AND_CODE)
+                            if (!quota.allowed) {
+                                errorMsg = quota.message
                                 return@Button
                             }
                             CyberSoundEngine.playQuantumPulse(context)

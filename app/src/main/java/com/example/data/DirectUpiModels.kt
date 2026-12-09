@@ -14,14 +14,21 @@ data class OwnerPayoutConfig(
     val bankLabel: String = "Paytm Business • Bank of Baroda",
     val merchantCode: String = "",
     val notePrefix: String = "03 Global ASI",
+    val paytmMid: String = DEFAULT_PAYTM_MID,
+    val paytmGatewayUrl: String = "",
     val updatedByUid: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val isConfigured: Boolean
         get() = upiId.trim().length >= 5 && upiId.contains("@") && !upiId.contains(" ")
 
+    val isPaytmGatewayReady: Boolean
+        get() = paytmMid.trim().length >= 6 &&
+            paytmGatewayUrl.trim().startsWith("https://", ignoreCase = true)
+
     companion object {
         const val DEFAULT_FOUNDER_UPI_ID = "paytmqr28100505010111qrzf79b4h9@paytm"
+        const val DEFAULT_PAYTM_MID = "sIuiDe59923479807212"
     }
 }
 
@@ -58,11 +65,27 @@ enum class PaymentVerificationStatus(
     }
 }
 
+object UserProfileIdGenerator {
+    fun forUid(uid: String?): String {
+        val clean = uid?.trim().orEmpty()
+        if (clean.isEmpty()) return ""
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(clean.toByteArray(Charsets.UTF_8))
+        val value = ((digest[0].toLong() and 0xFFL) shl 24) or
+            ((digest[1].toLong() and 0xFFL) shl 16) or
+            ((digest[2].toLong() and 0xFFL) shl 8) or
+            (digest[3].toLong() and 0xFFL)
+        val eightDigits = (value % 100_000_000L).toString().padStart(8, '0')
+        return "ASI03-$eightDigits"
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class PaymentProof(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val userProfileId: String = "",
     val userEmail: String = "",
     val payerName: String = "",
     val itemType: String = PaymentItemType.DIRECT_DEPOSIT.wireValue,

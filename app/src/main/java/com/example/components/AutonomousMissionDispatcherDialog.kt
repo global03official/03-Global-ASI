@@ -158,6 +158,12 @@ fun AutonomousMissionDispatcherDialog(
                     Button(
                         onClick = {
                             if (isRunning) return@Button
+                            val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.VIP_AI_LABS)
+                            if (!quota.allowed) {
+                                isError = true
+                                missionReport = quota.message
+                                return@Button
+                            }
                             viewModel.soundSynthesizer.playQuantumWarpPulse()
                             viewModel.voiceAssistant.vibrate(40)
                             val goal = customMissionInput.trim().ifBlank { presets[0] }

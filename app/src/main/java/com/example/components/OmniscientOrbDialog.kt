@@ -192,6 +192,9 @@ fun OmniscientOrbDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.75f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable { onDismiss() }
                 .padding(horizontal = 16.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center

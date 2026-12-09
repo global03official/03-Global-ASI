@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Compare
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.HighQuality
@@ -153,6 +154,7 @@ fun PhotoStudioSection(
     val photoProgress by viewModel.photoProgress.collectAsState()
     val photoStatusText by viewModel.photoStatusText.collectAsState()
     val generatedPhotoBitmap by viewModel.generatedPhotoBitmap.collectAsState()
+    val dailyQuotaState by viewModel.dailyQuotaState.collectAsState()
 
     // Initialize default sample photo
     LaunchedEffect(Unit) {
@@ -650,6 +652,12 @@ fun PhotoStudioSection(
                 }
             } else {
                 // AI TEXT-TO-PHOTO GENERATOR SECTION
+                com.example.components.DailyQuotaCompactStrip(
+                    status = dailyQuotaState.imageGen,
+                    tier = dailyQuotaState.tier,
+                    onUpgradeClick = { viewModel.toggleSubscriptionDialog(true) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -853,8 +861,8 @@ fun VideoStudioSection(
     var activeVideoMode by remember { mutableStateOf("EDIT") } // "EDIT" or "GENERATE"
 
     // Video Editing local state backed by real VideoStudioEngine
-    var selectedClipTitle by remember { mutableStateOf("03 Assistant Showcase (4K 60FPS)") }
-    var activeSampleType by remember { mutableStateOf("03 Assistant") }
+    var selectedClipTitle by remember { mutableStateOf("WELCOME TO 03") }
+    var activeSampleType by remember { mutableStateOf("Welcome3D") }
     var activeUriClip by remember { mutableStateOf<VideoClipItem?>(null) }
     var previewFrameBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var currentPlayheadSec by remember { mutableFloatStateOf(0f) }
@@ -1117,52 +1125,48 @@ fun VideoStudioSection(
                     ) {
                         Icon(
                             imageVector = Icons.Default.VideoLibrary,
-                            contentDescription = "Pick Video",
+                            contentDescription = "Select Video from Gallery",
                             tint = Color.Black,
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "Choose Normal Video", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        Text(text = "Select Video from Gallery", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                     }
 
-                    // Sample Project 1
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF33270F), RoundedCornerShape(10.dp))
-                            .background(Color(0xFF1E170A))
-                            .clickable {
-                                activeUriClip = null
-                                activeSampleType = "Hypersonic"
-                                selectedClipTitle = "Hypersonic Mach 7 Vector (4K 60FPS)"
+                    if (activeUriClip != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .border(1.dp, Color(0xFFDC2626), RoundedCornerShape(10.dp))
+                                .background(Color(0xFF2B0F14))
+                                .clickable {
+                                    activeUriClip = null
+                                    activeSampleType = "Welcome3D"
+                                    selectedClipTitle = "WELCOME TO 03"
+                                    currentPlayheadSec = 0f
+                                    Toast.makeText(context, "Video deleted from timeline", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .testTag("inline_delete_video_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Delete Video",
+                                    tint = Color(0xFFFCA5A5),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(text = "Delete Video", color = Color(0xFFFCA5A5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "Sample: Hypersonic", color = Color(0xFFFBBF24), fontSize = 11.sp)
-                    }
-
-                    // Sample Project 2
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .border(1.dp, Color(0xFF33270F), RoundedCornerShape(10.dp))
-                            .background(Color(0xFF1E170A))
-                            .clickable {
-                                activeUriClip = null
-                                activeSampleType = "Cyberpunk"
-                                selectedClipTitle = "Cyberpunk Mumbai 2099 Flyover"
-                            }
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = "Sample: Cyberpunk", color = Color(0xFFFBBF24), fontSize = 11.sp)
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // 18-Tool Pro Video Studio Quick Launcher Strip
+                // 19-Tool Pro Video Studio Quick Launcher Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1170,25 +1174,26 @@ fun VideoStudioSection(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     VideoStudioTool.entries.forEach { vTool ->
+                        val isDeleteTool = vTool == VideoStudioTool.DELETE
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF16130B))
-                                .border(1.dp, Color(0xFF3A2D12), RoundedCornerShape(10.dp))
+                                .background(if (isDeleteTool) Color(0xFF240F14) else Color(0xFF16130B))
+                                .border(1.dp, if (isDeleteTool) Color(0xFF7F1D1D) else Color(0xFF3A2D12), RoundedCornerShape(10.dp))
                                 .clickable { viewModel.openVideoEditorWithTool(vTool) }
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Icon(
                                 imageVector = vTool.icon,
                                 contentDescription = vTool.label,
-                                tint = Color(0xFFFF7043),
+                                tint = if (isDeleteTool) Color(0xFFF87171) else Color(0xFFFF7043),
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = vTool.label,
-                                color = Color(0xFFFDE68A),
+                                color = if (isDeleteTool) Color(0xFFFCA5A5) else Color(0xFFFDE68A),
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold
                             )

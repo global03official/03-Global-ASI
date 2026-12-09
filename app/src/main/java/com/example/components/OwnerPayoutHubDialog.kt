@@ -34,10 +34,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.auth.GoogleAuthHelper
 import com.example.billing.DirectUpiPaymentEngine
+import com.example.data.OwnerPayoutConfig
 import com.example.data.PaymentItemType
 import com.example.data.PaymentProof
 import com.example.data.PaymentVerificationStatus
 import com.example.data.SponsoredAdRepository
+import com.example.data.UserProfileIdGenerator
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.CyberGreen
 import com.example.util.CyberSoundEngine
@@ -71,6 +73,13 @@ fun OwnerPayoutHubDialog(
     var payeeNameInput by remember(ownerConfig.payeeName) { mutableStateOf(ownerConfig.payeeName.ifBlank { "Pankaj Barman" }) }
     var bankLabelInput by remember(ownerConfig.bankLabel) { mutableStateOf(ownerConfig.bankLabel) }
     var merchantCodeInput by remember(ownerConfig.merchantCode) { mutableStateOf(ownerConfig.merchantCode) }
+    var paytmMidInput by remember(ownerConfig.paytmMid) {
+        mutableStateOf(ownerConfig.paytmMid.ifBlank { OwnerPayoutConfig.DEFAULT_PAYTM_MID })
+    }
+    var paytmGatewayUrlInput by remember(ownerConfig.paytmGatewayUrl) {
+        mutableStateOf(ownerConfig.paytmGatewayUrl)
+    }
+    var gatewayHealthMessage by remember { mutableStateOf<String?>(null) }
     var ceoFilter by remember { mutableIntStateOf(0) } // 0 = Pending, 1 = Verified, 2 = All
     var zoomScreenshotBase64 by remember { mutableStateOf<String?>(null) }
     var isSigningIn by remember { mutableStateOf(false) }
@@ -83,13 +92,13 @@ fun OwnerPayoutHubDialog(
         }
     }
 
-    if (showCheckoutAmount != null) {
+    showCheckoutAmount?.let { checkoutAmt ->
         DirectUpiCheckoutDialog(
             paymentViewModel = paymentViewModel,
             itemType = PaymentItemType.DIRECT_DEPOSIT,
-            itemKey = "DIRECT_DEPOSIT_${showCheckoutAmount}",
+            itemKey = "DIRECT_DEPOSIT_$checkoutAmt",
             itemTitle = depositPurposeInput.trim().ifBlank { "03 Global ASI Direct Deposit" }.take(75),
-            amountInr = showCheckoutAmount!!,
+            amountInr = checkoutAmt,
             onDismiss = { showCheckoutAmount = null },
             onPaymentUnlocked = { _, autoVerified ->
                 if (autoVerified) {
@@ -103,9 +112,9 @@ fun OwnerPayoutHubDialog(
         )
     }
 
-    if (!zoomScreenshotBase64.isNullOrBlank()) {
-        val fullBmp = remember(zoomScreenshotBase64) {
-            DirectUpiPaymentEngine.decodeBase64Bitmap(zoomScreenshotBase64!!)
+    zoomScreenshotBase64?.takeIf { it.isNotBlank() }?.let { zoomBase64 ->
+        val fullBmp = remember(zoomBase64) {
+            DirectUpiPaymentEngine.decodeBase64Bitmap(zoomBase64)
         }
         Dialog(onDismissRequest = { zoomScreenshotBase64 = null }) {
             Surface(
@@ -152,6 +161,9 @@ fun OwnerPayoutHubDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.88f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable { onDismiss() }
                 .padding(horizontal = 14.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center
@@ -202,6 +214,37 @@ fun OwnerPayoutHubDialog(
                                 .testTag("close_owner_payout_hub")
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Close Payout Hub", tint = Color.White)
+                        }
+                    }
+
+                    if (paymentViewModel.userProfileId.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0A1D30))
+                                .border(1.dp, CyberCyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Your 03 Profile ID: ${paymentViewModel.userProfileId}",
+                                color = CyberCyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(paymentViewModel.userProfileId))
+                                    Toast.makeText(context, "03 Profile ID copied!", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Text("Copy ID", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
@@ -411,8 +454,8 @@ fun OwnerPayoutHubDialog(
                                 }
                             }
 
-                            if (!localError.isNullOrBlank()) {
-                                Text(localError!!, color = Color(0xFFFCA5A5), fontSize = 11.5.sp)
+                            localError?.takeIf { it.isNotBlank() }?.let { errMsg ->
+                                Text(errMsg, color = Color(0xFFFCA5A5), fontSize = 11.5.sp)
                             }
 
                             Text(
@@ -589,29 +632,103 @@ fun OwnerPayoutHubDialog(
                                         )
                                     }
 
-                                    Button(
-                                        onClick = {
-                                            paymentViewModel.saveOwnerUpiSettings(
-                                                upiId = upiIdInput,
-                                                payeeName = payeeNameInput,
-                                                bankLabel = bankLabelInput,
-                                                merchantCode = merchantCodeInput,
-                                                notePrefix = "03 Global ASI"
-                                            )
-                                        },
-                                        enabled = !isBusy,
+                                     OutlinedTextField(
+                                        value = paytmMidInput,
+                                        onValueChange = { paytmMidInput = it.trim().take(40) },
+                                        label = { Text("Paytm Business Merchant ID (MID)", fontSize = 11.sp) },
+                                        placeholder = { Text("sIuiDe59923479807212", fontSize = 12.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = CyberCyan,
+                                            unfocusedBorderColor = Color(0xFF1E3A5F),
+                                            focusedContainerColor = Color(0xFF081423),
+                                            unfocusedContainerColor = Color(0xFF081423)
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("save_owner_upi_settings_button"),
-                                        colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
+                                            .testTag("ceo_paytm_mid_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = paytmGatewayUrlInput,
+                                        onValueChange = {
+                                            paytmGatewayUrlInput = it.trim().take(200)
+                                            gatewayHealthMessage = null
+                                        },
+                                        label = { Text("Paytm Automatic Server URL (https://...)", fontSize = 11.sp) },
+                                        placeholder = { Text("https://asi03-paytm-gateway-xxxx.a.run.app", fontSize = 12.sp) },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White,
+                                            focusedBorderColor = CyberGreen,
+                                            unfocusedBorderColor = Color(0xFF1E3A5F),
+                                            focusedContainerColor = Color(0xFF081423),
+                                            unfocusedContainerColor = Color(0xFF081423)
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("ceo_paytm_gateway_url_input")
+                                    )
+
+                                    gatewayHealthMessage?.let { statusMsg ->
                                         Text(
-                                            text = if (isBusy) "Saving..." else "Save Owner Bank UPI Globally",
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 12.5.sp
+                                            text = statusMsg,
+                                            color = if (statusMsg.contains("LIVE", ignoreCase = true)) CyberGreen else Color(0xFFFBBF24),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = 14.sp
                                         )
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                paymentViewModel.testPaytmGatewayServer(paytmGatewayUrlInput) { res ->
+                                                    gatewayHealthMessage = res.message
+                                                }
+                                            },
+                                            enabled = !isBusy && paytmGatewayUrlInput.isNotBlank(),
+                                            modifier = Modifier
+                                                .weight(0.9f)
+                                                .height(48.dp)
+                                                .testTag("test_paytm_gateway_button"),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, CyberGreen),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text("Test Server", color = CyberGreen, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        }
+
+                                        Button(
+                                            onClick = {
+                                                paymentViewModel.saveOwnerUpiSettings(
+                                                    upiId = upiIdInput,
+                                                    payeeName = payeeNameInput,
+                                                    bankLabel = bankLabelInput,
+                                                    merchantCode = merchantCodeInput,
+                                                    notePrefix = "03 Global ASI",
+                                                    paytmMid = paytmMidInput,
+                                                    paytmGatewayUrl = paytmGatewayUrlInput
+                                                )
+                                            },
+                                            enabled = !isBusy,
+                                            modifier = Modifier
+                                                .weight(1.3f)
+                                                .height(48.dp)
+                                                .testTag("save_owner_upi_settings_button"),
+                                            colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = Color.Black),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isBusy) "Saving..." else "Save UPI & Gateway",
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -635,6 +752,13 @@ fun OwnerPayoutHubDialog(
                                 }
                             }
 
+                            val duplicateCounts = remember(founderProofs) {
+                                founderProofs
+                                    .mapNotNull { it.utrNumber.ifBlank { it.upiTxnId }.trim().takeIf { id -> id.isNotBlank() } }
+                                    .groupingBy { it }
+                                    .eachCount()
+                            }
+
                             if (displayed.isEmpty()) {
                                 Text(
                                     text = "No payments in this filter.",
@@ -643,9 +767,12 @@ fun OwnerPayoutHubDialog(
                                 )
                             } else {
                                 displayed.forEach { proof ->
+                                    val refId = proof.utrNumber.ifBlank { proof.upiTxnId }.trim()
+                                    val dupCount = if (refId.isNotBlank()) (duplicateCounts[refId] ?: 1) else 1
                                     ProofStatusRowCard(
                                         proof = proof,
                                         isFounderMode = true,
+                                        duplicateUtrCount = dupCount,
                                         onCopyUtr = { text ->
                                             clipboard.setText(AnnotatedString(text))
                                             Toast.makeText(context, "UTR copied!", Toast.LENGTH_SHORT).show()
@@ -710,6 +837,7 @@ fun OwnerPayoutHubDialog(
 private fun ProofStatusRowCard(
     proof: PaymentProof,
     isFounderMode: Boolean,
+    duplicateUtrCount: Int = 1,
     onCopyUtr: (String) -> Unit,
     onViewScreenshot: (String) -> Unit,
     onApprove: () -> Unit,
@@ -757,11 +885,38 @@ private fun ProofStatusRowCard(
                 }
             }
 
+            val resolvedProfileId = proof.userProfileId.ifBlank {
+                UserProfileIdGenerator.forUid(proof.userId)
+            }
             if (isFounderMode) {
                 Text(
                     text = "Payer: ${proof.payerName} (${proof.userEmail})",
                     color = CyberCyan,
                     fontSize = 11.sp
+                )
+                if (resolvedProfileId.isNotBlank()) {
+                    Text(
+                        text = "03 Profile ID: $resolvedProfileId",
+                        color = CyberGreen,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+                if (duplicateUtrCount > 1) {
+                    Text(
+                        text = "⚠️ DUPLICATE UTR/TXN ALERT: Used in $duplicateUtrCount orders! Check bank credit carefully before approving.",
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = 14.sp
+                    )
+                }
+            } else if (resolvedProfileId.isNotBlank()) {
+                Text(
+                    text = "03 Profile ID: $resolvedProfileId",
+                    color = CyberCyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 

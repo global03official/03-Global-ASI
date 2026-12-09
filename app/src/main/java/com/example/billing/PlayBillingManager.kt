@@ -373,8 +373,8 @@ class PlayBillingManager(
             when (purchase.purchaseState) {
                 Purchase.PurchaseState.PURCHASED -> {
                     val matchedAdProductId = purchase.products.firstOrNull { AdPackageTier.fromProductId(it) != null }
-                    if (matchedAdProductId != null) {
-                        val adTier = AdPackageTier.fromProductId(matchedAdProductId)!!
+                    val adTier = matchedAdProductId?.let { AdPackageTier.fromProductId(it) }
+                    if (matchedAdProductId != null && adTier != null) {
                         consumeAdPurchase(purchase, adTier, matchedAdProductId)
                     } else {
                         if (!purchase.isAcknowledged) {

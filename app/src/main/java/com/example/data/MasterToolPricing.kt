@@ -90,9 +90,9 @@ object MasterToolAccessPolicy {
             upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
             upgradeVipPriceInr = 999,
             highlightFeatures = listOf(
-                "HD AI Artwork & Poster Synthesis (1:1, 16:9, 9:16)",
-                "Multi-Scene AI Video Storyboard + Reels Scripts",
-                "Unlimited Local Export at Zero Cloud Cost"
+                "6 HD AI Artworks/Day (Upgraded from 2/day Free)",
+                "15 AI Video Storyboards & Reels Scripts/Day",
+                "Local Gallery Export at Zero Cloud Cost"
             )
         ),
         TOOL_ID_CINEMATIC_EDITOR to MasterToolPricingSpec(
@@ -124,9 +124,9 @@ object MasterToolAccessPolicy {
             upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
             upgradeVipPriceInr = 999,
             highlightFeatures = listOf(
-                "High-CTR YouTube Thumbnails & Business Posters",
-                "Brand Banners, Logos & Social Media Templates",
-                "Instant HD PNG Rendering & Commercial Use"
+                "15 AI Copywriter Headline Runs/Day",
+                "High-CTR YouTube Thumbnails, Logos & Banners",
+                "Instant Local HD PNG Rendering & Export"
             )
         ),
         TOOL_ID_AI_CODING to MasterToolPricingSpec(
@@ -147,10 +147,10 @@ object MasterToolAccessPolicy {
             )
         ),
 
-        // Autonomous AI Work Agent (1 free task/day, unlimited via Agent Pro ₹599)
+        // Autonomous AI Work Agent (1 free task/day; fair daily cap on Agent Pro ₹599 / VIP ₹999)
         TOOL_ID_AI_WORK_AGENT to MasterToolPricingSpec(
             toolId = TOOL_ID_AI_WORK_AGENT,
-            displayTitle = "03 Autonomous AI Work Agent (Unlimited)",
+            displayTitle = "03 Autonomous AI Work Agent",
             badgeText = "Agent Pro ₹599 • VIP ₹999",
             tierLabel = "Agent Pro",
             priceInr = 599,
@@ -160,7 +160,7 @@ object MasterToolAccessPolicy {
             upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
             upgradeVipPriceInr = 999,
             highlightFeatures = listOf(
-                "Unlimited Daily Autonomous Multi-File Agent Runs",
+                "20 Autonomous Multi-File Agent Runs/Day (35/day on VIP)",
                 "Full Codebase, Legal, Financial & Document Deliverables",
                 "Also unlocks 03 Ai Coding & MSME Business Launchpad"
             )

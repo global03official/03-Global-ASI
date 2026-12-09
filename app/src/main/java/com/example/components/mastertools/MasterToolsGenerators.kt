@@ -97,11 +97,15 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 fun MasterAiMediaGeneratorDialog(
     viewModel: AsiViewModel,
     initialPrompt: String = "",
+    initialTab: Int = 0,
+    isVideoTabUnlocked: Boolean = true,
+    onRequestUnlockVideo: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var activeTab by remember { mutableStateOf(0) } // 0 = AI Image, 1 = AI Video
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab.coerceIn(0, 1)) } // 0 = AI Image, 1 = AI Video
 
     // AI Image state (Real Nano Banana 2.1 Firebase AI Logic)
     var imagePrompt by remember { mutableStateOf(initialPrompt.ifBlank { "Futuristic Cyber City Sunset over Neon Ocean" }) }
@@ -122,6 +126,11 @@ fun MasterAiMediaGeneratorDialog(
         val cleanPrompt = imagePrompt.trim()
         if (cleanPrompt.isEmpty()) {
             Toast.makeText(context, "Enter an image prompt first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.IMAGE_GEN)
+        if (!quota.allowed) {
+            imageGenState = ImageGenUiState.Error(quota.message)
             return
         }
         CyberSoundEngine.playQuantumPulse(context)
@@ -199,7 +208,18 @@ fun MasterAiMediaGeneratorDialog(
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
+
+                com.example.components.DailyQuotaCompactStrip(
+                    status = if (activeTab == 0) quotaState.imageGen else quotaState.vipAiLabs,
+                    tier = quotaState.tier,
+                    onUpgradeClick = {
+                        onDismiss()
+                        viewModel.toggleSubscriptionDialog(true)
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -382,6 +402,57 @@ fun MasterAiMediaGeneratorDialog(
                                 }
                             }
                         }
+                    } else if (!isVideoTabUnlocked && onRequestUnlockVideo != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF0A1D33))
+                                .border(1.2.dp, Color(0xFFFACC15).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                                .padding(18.dp)
+                                .testTag("video_storyboard_unlock_card")
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Pro Video Storyboard Locked",
+                                    tint = Color(0xFFFACC15),
+                                    modifier = Modifier.size(32.dp)
+                                )
+                                Text(
+                                    text = "AI Video Storyboard Pro",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "AI Image Generator is 100% FREE (daily limited). Unlock Creator Pro Pass (₹499) or Sovereign VIP for AI Video Storyboards + 6 AI Images/day.",
+                                    color = Color(0xFFCBD5E1),
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                                Button(
+                                    onClick = { onRequestUnlockVideo() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("unlock_video_storyboard_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFFFACC15),
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Unlock AI Video Pro (₹499 / VIP)", fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
                     } else {
                         OutlinedTextField(
                             value = videoPrompt,
@@ -420,6 +491,11 @@ fun MasterAiMediaGeneratorDialog(
                                 val topic = videoPrompt.trim()
                                 if (topic.isEmpty()) {
                                     Toast.makeText(context, "Enter a video topic first", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.VIP_AI_LABS)
+                                if (!quota.allowed) {
+                                    videoError = quota.message
                                     return@Button
                                 }
                                 CyberSoundEngine.playQuantumPulse(context)
@@ -559,6 +635,7 @@ fun MasterPromptGeneratorDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var category by remember { mutableStateOf("AI Image") }
     var topic by remember { mutableStateOf("Royal Futuristic 03 Hologram Studio") }
     var style by remember { mutableStateOf("8K Photorealistic") }
@@ -601,7 +678,18 @@ fun MasterPromptGeneratorDialog(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
+
+                com.example.components.DailyQuotaCompactStrip(
+                    status = quotaState.vipAiLabs,
+                    tier = quotaState.tier,
+                    onUpgradeClick = {
+                        onDismiss()
+                        viewModel.toggleSubscriptionDialog(true)
+                    }
+                )
+
+                Spacer(Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -654,6 +742,11 @@ fun MasterPromptGeneratorDialog(
                             val cleanTopic = topic.trim()
                             if (cleanTopic.isEmpty()) {
                                 Toast.makeText(context, "Enter a topic first", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.VIP_AI_LABS)
+                            if (!quota.allowed) {
+                                errorMsg = quota.message
                                 return@Button
                             }
                             CyberSoundEngine.playQuantumPulse(context)

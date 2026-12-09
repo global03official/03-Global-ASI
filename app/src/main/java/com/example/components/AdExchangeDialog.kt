@@ -173,6 +173,9 @@ fun AdExchangeDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.88f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable { onDismiss() }
                 .padding(horizontal = 14.dp, vertical = 18.dp),
             contentAlignment = Alignment.Center
@@ -532,16 +535,17 @@ fun AdExchangeDialog(
                                 }
                             }
 
-                            if (!validationError.isNullOrBlank()) {
+                            validationError?.takeIf { it.isNotBlank() }?.let { errMsg ->
                                 Text(
-                                    text = validationError!!,
+                                    text = errMsg,
                                     color = Color(0xFFFCA5A5),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium
                                 )
                             }
 
-                            if ((storeInstallInfo.isPlayBillingSupported || billingState.verifiedAdPayment != null) && !billingState.lastEventMessage.isNullOrBlank()) {
+                            val lastBillingMsg = billingState.lastEventMessage?.takeIf { it.isNotBlank() }
+                            if ((storeInstallInfo.isPlayBillingSupported || billingState.verifiedAdPayment != null) && lastBillingMsg != null) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -550,7 +554,7 @@ fun AdExchangeDialog(
                                         .padding(10.dp)
                                 ) {
                                     Text(
-                                        text = billingState.lastEventMessage!!,
+                                        text = lastBillingMsg,
                                         color = Color(0xFF38BDF8),
                                         fontSize = 11.sp
                                     )

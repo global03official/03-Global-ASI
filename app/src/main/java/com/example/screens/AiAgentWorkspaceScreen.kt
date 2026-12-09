@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -135,6 +136,8 @@ fun AiAgentWorkspaceScreen(
     }
 
     val currentTier by viewModel.currentSubscriptionTier.collectAsState()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
+    val agentBucket = quotaState.agentAndCode
     val remainingFreeTasks by viewModel.remainingFreeAgentTasksToday.collectAsState()
     val activeVipDaysRemaining by paymentViewModel.activeVipDaysRemaining.collectAsState()
     val hasExpiredPaidPlan by paymentViewModel.hasExpiredPaidPlan.collectAsState()
@@ -145,6 +148,7 @@ fun AiAgentWorkspaceScreen(
         modifier = modifier
             .fillMaxSize()
             .background(CyberBackground)
+            .imePadding()
             .padding(horizontal = 16.dp)
             .verticalScroll(rememberScrollState())
     ) {
@@ -176,6 +180,8 @@ fun AiAgentWorkspaceScreen(
                 )
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
+            val hasPaidAgentTier = isFounder || currentTier.rank >= SubscriptionTier.AGENT_PRO.rank
+            val hasQuotaLeft = !agentBucket.isExhausted
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -191,40 +197,48 @@ fun AiAgentWorkspaceScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
-                        val hasUnlimited = isFounder || currentTier.rank >= SubscriptionTier.AGENT_PRO.rank
                         val daysLeft = activeVipDaysRemaining
                         val validityBadge = when {
-                            isFounder -> "Founder Unlimited"
+                            isFounder -> "Founder Access"
                             daysLeft == Int.MAX_VALUE -> "Lifetime Active"
                             daysLeft != null -> "$daysLeft days left (28-day plan)"
                             else -> "28-day plan active"
                         }
                         Text(
-                            text = if (hasUnlimited) {
-                                "${if (isFounder) "FOUNDER" else currentTier.title.uppercase()} ACTIVE • $validityBadge"
-                            } else if (hasExpiredPaidPlan) {
-                                "28-Day Plan Expired • $remainingFreeTasks Free Task Left Today"
-                            } else if (remainingFreeTasks > 0) {
-                                "Citizen Free: $remainingFreeTasks Daily Agent Task Remaining"
-                            } else {
-                                "Daily Free Limit Reached • Unlock Agent Pro ₹599 (28d)"
+                            text = when {
+                                isFounder -> "FOUNDER ACCESS ACTIVE • Unlimited Testing"
+                                hasPaidAgentTier && hasQuotaLeft ->
+                                    "${currentTier.title.uppercase()} • ${agentBucket.remainingToday}/${agentBucket.dailyLimit} Runs Left Today ($validityBadge)"
+                                hasPaidAgentTier && !hasQuotaLeft ->
+                                    "${currentTier.title.uppercase()} • Daily Limit Reached (${agentBucket.usedToday}/${agentBucket.dailyLimit})"
+                                hasExpiredPaidPlan ->
+                                    "28-Day Plan Expired • $remainingFreeTasks/${agentBucket.dailyLimit} Free Task Left Today"
+                                remainingFreeTasks > 0 ->
+                                    "${currentTier.title}: $remainingFreeTasks/${agentBucket.dailyLimit} Daily Agent Task Left"
+                                else ->
+                                    "Daily Quota Full (${agentBucket.usedToday}/${agentBucket.dailyLimit}) • Upgrade for Higher Limit"
                             },
-                            color = if (!hasUnlimited) Color(0xFFFDE68A) else Color(0xFF6EE7B7),
+                            color = if (!hasPaidAgentTier || !hasQuotaLeft) Color(0xFFFDE68A) else Color(0xFF6EE7B7),
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (!hasUnlimited)
-                                "Unlock unlimited runs for 28 days with Agent Pro ₹599 or VIP ₹999"
-                            else
-                                "Unlimited full codebase & deep doc synthesis unlocked",
+                            text = when {
+                                isFounder -> "Full codebase & deep document synthesis unlocked"
+                                !hasPaidAgentTier ->
+                                    "Agent Pro ₹599 gives 20 runs/day • Sovereign VIP ₹999 gives 35 runs/day"
+                                hasQuotaLeft ->
+                                    "Fair daily limit: ${agentBucket.dailyLimit} autonomous runs/day (resets midnight)"
+                                else ->
+                                    "Today's ${agentBucket.dailyLimit} daily runs used • Resets automatically at midnight"
+                            },
                             color = CyberTextSecondary,
                             fontSize = 10.sp
                         )
                     }
                 }
 
-                if (currentTier == SubscriptionTier.FREE) {
+                if (!isFounder && currentTier.rank < SubscriptionTier.LIFETIME_VIP.rank && (!hasPaidAgentTier || !hasQuotaLeft)) {
                     Button(
                         onClick = { viewModel.toggleSubscriptionDialog(true) },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
@@ -244,11 +258,11 @@ fun AiAgentWorkspaceScreen(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFF047857))
+                            .background(if (agentBucket.isExhausted) Color(0xFF991B1B) else Color(0xFF047857))
                             .padding(horizontal = 6.dp, vertical = 3.dp)
                     ) {
                         Text(
-                            text = "UNLIMITED",
+                            text = if (isFounder) "FOUNDER" else "${agentBucket.remainingToday}/${agentBucket.dailyLimit} TODAY",
                             color = Color.White,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
@@ -463,8 +477,10 @@ fun AiAgentWorkspaceScreen(
             onClick = {
                 if (viewModel.isAgentWorkAllowedNow(isFounder)) {
                     viewModel.startAutonomousAgentWork(context)
-                } else {
+                } else if (currentTier.rank < SubscriptionTier.AGENT_PRO.rank) {
                     showAgentUnlockDialog = true
+                } else {
+                    viewModel.startAutonomousAgentWork(context)
                 }
             },
             enabled = !isExecuting,
@@ -542,7 +558,7 @@ fun AiAgentWorkspaceScreen(
                 },
                 onSendToAssistant = {
                     viewModel.sendDeliverableToAssistantChat()
-                    Toast.makeText(context, "Transferred to 03 Assistant chat!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "Transferred to 03 ASI Bot chat!", Toast.LENGTH_SHORT).show()
                 }
             )
         }

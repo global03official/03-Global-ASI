@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ai.GeminiMultiTaskEngine
+import com.example.data.DailyQuotaBucket
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.viewmodel.AsiViewModel
@@ -114,9 +115,10 @@ private fun CommandModalShell(
 }
 
 @Composable
-fun SatelliteConstellationDialog(onDismiss: () -> Unit) {
+fun SatelliteConstellationDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     val sectors = listOf("India Bharat Grid", "Himalaya Thermal", "Indian Ocean Maritime", "Agri NDVI Belt")
     var selectedSector by remember { mutableStateOf(sectors.first()) }
     var activeSat by remember { mutableStateOf("Cartosat-3 (Optical 0.25m)") }
@@ -133,6 +135,14 @@ fun SatelliteConstellationDialog(onDismiss: () -> Unit) {
         accent = CyberGreen,
         onDismiss = onDismiss
     ) {
+        DailyQuotaCompactStrip(
+            status = quotaState.vipAiLabs,
+            tier = quotaState.tier,
+            onUpgradeClick = {
+                onDismiss()
+                viewModel.toggleSubscriptionDialog(true)
+            }
+        )
         Text("SELECT REGION:", color = CyberYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             sectors.forEach { s ->
@@ -156,6 +166,11 @@ fun SatelliteConstellationDialog(onDismiss: () -> Unit) {
         Button(
             onClick = {
                 if (isRunning) return@Button
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    scanLog = "⚠️ ${quota.message}"
+                    return@Button
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 isRunning = true
                 scanLog = "Generating orbital & geospatial analysis via 03 AI..."
@@ -199,9 +214,10 @@ fun SatelliteConstellationDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-fun WarRoomDialog(onDismiss: () -> Unit) {
+fun WarRoomDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var topic by remember { mutableStateOf("Launch an AI startup in India & reach 1M users safely") }
     var debateResult by remember { mutableStateOf<String?>(null) }
     var isRunning by remember { mutableStateOf(false) }
@@ -213,6 +229,14 @@ fun WarRoomDialog(onDismiss: () -> Unit) {
         accent = Color(0xFFFB7185),
         onDismiss = onDismiss
     ) {
+        DailyQuotaCompactStrip(
+            status = quotaState.vipAiLabs,
+            tier = quotaState.tier,
+            onUpgradeClick = {
+                onDismiss()
+                viewModel.toggleSubscriptionDialog(true)
+            }
+        )
         OutlinedTextField(
             value = topic,
             onValueChange = { topic = it },
@@ -224,6 +248,11 @@ fun WarRoomDialog(onDismiss: () -> Unit) {
         Button(
             onClick = {
                 if (isRunning) return@Button
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    debateResult = "⚠️ ${quota.message}"
+                    return@Button
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 val q = topic.trim().ifBlank { "Global product launch strategy" }
                 isRunning = true
@@ -277,9 +306,10 @@ fun WarRoomDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-fun PlanetaryGlobeDialog(onDismiss: () -> Unit) {
+fun PlanetaryGlobeDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var selectedRegion by remember { mutableStateOf("South Asia / India") }
     var altitudeKm by remember { mutableFloatStateOf(550f) }
     var aiBrief by remember { mutableStateOf<String?>(null) }
@@ -305,6 +335,14 @@ fun PlanetaryGlobeDialog(onDismiss: () -> Unit) {
         accent = CyberCyan,
         onDismiss = onDismiss
     ) {
+        DailyQuotaCompactStrip(
+            status = quotaState.vipAiLabs,
+            tier = quotaState.tier,
+            onUpgradeClick = {
+                onDismiss()
+                viewModel.toggleSubscriptionDialog(true)
+            }
+        )
         Box(
             modifier = Modifier.fillMaxWidth().height(145.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF030B14)).border(1.dp, CyberCyan.copy(alpha = 0.5f), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
@@ -340,6 +378,11 @@ fun PlanetaryGlobeDialog(onDismiss: () -> Unit) {
         Button(
             onClick = {
                 if (isRunning) return@Button
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    aiBrief = "⚠️ ${quota.message}"
+                    return@Button
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 isRunning = true
                 aiBrief = "Generating regional climate & orbital brief via 03 AI..."
@@ -530,6 +573,11 @@ fun SupremacyMatrixDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
         Button(
             onClick = {
                 if (isBenchmarking) return@Button
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    benchmarkResult = "⚠️ ${quota.message}"
+                    return@Button
+                }
                 isBenchmarking = true
                 benchmarkResult = "Measuring live Firebase AI round-trip latency..."
                 scope.launch {

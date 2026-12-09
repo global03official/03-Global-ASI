@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +37,7 @@ import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
 import com.example.viewmodel.AsiViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OptionsHubDialog(
     viewModel: AsiViewModel,
@@ -81,6 +84,9 @@ fun OptionsHubDialog(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .padding(16.dp)
             ) {
                 // Header
@@ -149,7 +155,9 @@ fun OptionsHubDialog(
 
                     IconButton(
                         onClick = onDismiss,
-                        modifier = Modifier.testTag("close_options_hub_button")
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("close_options_hub_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -291,48 +299,53 @@ fun OptionsHubDialog(
                                 Column {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(38.dp)
-                                                    .clip(CircleShape)
-                                                    .background(optionAccent.copy(alpha = 0.14f))
-                                                    .border(1.dp, optionAccent.copy(alpha = 0.45f), CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = option.icon,
-                                                    contentDescription = option.title,
-                                                    tint = optionAccent,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-
-                                            Spacer(modifier = Modifier.width(10.dp))
-
-                                            Column {
-                                                Text(
-                                                    text = option.title,
-                                                    color = CyberTextPrimary,
-                                                    fontSize = 13.5.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Text(
-                                                    text = option.category,
-                                                    color = optionAccent,
-                                                    fontSize = 11.sp
-                                                )
-                                            }
-                                        }
-
                                         Box(
                                             modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(optionAccent.copy(alpha = 0.14f))
+                                                .border(1.dp, optionAccent.copy(alpha = 0.45f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = option.icon,
+                                                contentDescription = option.title,
+                                                tint = optionAccent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Text(
+                                            text = option.title,
+                                            color = CyberTextPrimary,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(6.dp))
+
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = option.category,
+                                            color = optionAccent,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterVertically)
                                                 .clip(RoundedCornerShape(6.dp))
                                                 .background(optionAccent.copy(alpha = 0.14f))
                                                 .border(1.dp, optionAccent.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
@@ -342,7 +355,8 @@ fun OptionsHubDialog(
                                                 text = option.badge,
                                                 color = optionAccent,
                                                 fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
                                             )
                                         }
                                     }

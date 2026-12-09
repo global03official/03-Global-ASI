@@ -237,4 +237,56 @@ class DirectUpiPaymentEngineTest {
         assertFalse(lifetime.isExpiredAfter28Days(after400Days))
         assertEquals(Int.MAX_VALUE, lifetime.remainingValidityDays(after400Days))
     }
+
+    @Test
+    fun userProfileIdGenerator_producesDeterministicEightDigitIdsForUid() {
+        val id1 = com.example.data.UserProfileIdGenerator.forUid("firebase_uid_alpha_123")
+        val id1Repeat = com.example.data.UserProfileIdGenerator.forUid("firebase_uid_alpha_123")
+        val id2 = com.example.data.UserProfileIdGenerator.forUid("firebase_uid_beta_456")
+
+        assertTrue(id1.matches(Regex("^ASI03-[0-9]{8}$")))
+        assertEquals(id1, id1Repeat)
+        assertTrue(id2.matches(Regex("^ASI03-[0-9]{8}$")))
+        assertFalse(id1 == id2)
+        assertEquals("", com.example.data.UserProfileIdGenerator.forUid(null))
+        assertEquals("", com.example.data.UserProfileIdGenerator.forUid("   "))
+    }
+
+    @Test
+    fun ownerPayoutConfig_tracksPaytmMidAndGatewayReadiness() {
+        val defaultConfig = com.example.data.OwnerPayoutConfig()
+        assertEquals("sIuiDe59923479807212", defaultConfig.paytmMid)
+        assertFalse(defaultConfig.isPaytmGatewayReady)
+
+        val liveConfig = defaultConfig.copy(paytmGatewayUrl = "https://asi03-paytm-gateway-xyz.a.run.app")
+        assertTrue(liveConfig.isPaytmGatewayReady)
+
+        val insecureConfig = defaultConfig.copy(paytmGatewayUrl = "http://insecure.example.com")
+        assertFalse(insecureConfig.isPaytmGatewayReady)
+    }
+
+    @Test
+    fun paytmGatewayClient_parsesHealthInitiateAndVerifyResponses() {
+        val health = PaytmGatewayClient.parseHealthResponse(
+            """{"ok":true,"mid":"sIuiDe59923479807212","env":"PROD","merchantKeyConfigured":true}"""
+        )
+        assertTrue(health.ok)
+        assertTrue(health.merchantKeyConfigured)
+        assertEquals("sIuiDe59923479807212", health.mid)
+
+        val initRes = PaytmGatewayClient.parseInitiateResponse(
+            """{"ok":true,"mid":"sIuiDe59923479807212","orderId":"ASI03PG123","txnToken":"tok_abc","amountInr":999,"checkoutPageUrl":"https://pay.example.com/checkout"}"""
+        )
+        assertTrue(initRes.ok)
+        assertEquals("ASI03PG123", initRes.orderId)
+        assertEquals(999, initRes.amountInr)
+
+        val verifyRes = PaytmGatewayClient.parseVerifyResponse(
+            """{"ok":true,"unlocked":true,"verificationStatus":"APPROVED","txnId":"20261209001","message":"Payment Verified by Paytm! VIP unlocked automatically."}"""
+        )
+        assertTrue(verifyRes.ok)
+        assertTrue(verifyRes.unlocked)
+        assertEquals("APPROVED", verifyRes.verificationStatus)
+        assertEquals("20261209001", verifyRes.txnId)
+    }
 }

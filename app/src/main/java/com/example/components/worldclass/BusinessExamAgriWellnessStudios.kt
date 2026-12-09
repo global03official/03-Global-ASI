@@ -25,8 +25,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ai.GeminiMultiTaskEngine
+import com.example.data.DailyQuotaBucket
 import com.example.ui.theme.*
 import com.example.util.CyberSoundEngine
+import com.example.viewmodel.AsiViewModel
 import com.google.firebase.ai.type.Schema
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -66,7 +68,7 @@ private fun sharePlainText(context: Context, subject: String, body: String) {
 }
 
 @Composable
-fun StartupMsmeLaunchpadSection() {
+fun StartupMsmeLaunchpadSection(viewModel: AsiViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var shopName by remember { mutableStateOf("Barman Digital Store") }
@@ -158,6 +160,11 @@ fun StartupMsmeLaunchpadSection() {
 
         OutlinedButton(
             onClick = {
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    customAiPromo = "⚠️ ${quota.message}"
+                    return@OutlinedButton
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 scope.launch {
                     isWritingPromo = true
@@ -218,7 +225,7 @@ private data class ExamQuestion(
 )
 
 @Composable
-fun StudentExamTutorSection() {
+fun StudentExamTutorSection(viewModel: AsiViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val questions = remember {
@@ -291,6 +298,11 @@ fun StudentExamTutorSection() {
             )
             Button(
                 onClick = {
+                    val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                    if (!quota.allowed) {
+                        Toast.makeText(context, quota.message, Toast.LENGTH_LONG).show()
+                        return@Button
+                    }
                     val topic = customExamTopic.trim().ifBlank { "General Science" }
                     CyberSoundEngine.playQuantumPulse(context)
                     scope.launch {
@@ -401,7 +413,7 @@ fun StudentExamTutorSection() {
 }
 
 @Composable
-fun BharatAgriKisanSection() {
+fun BharatAgriKisanSection(viewModel: AsiViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val crops = listOf("Wheat (Gehu)", "Paddy (Dhan)", "Mustard (Sarson)", "Potato (Aloo)", "Tomato")
@@ -465,6 +477,11 @@ fun BharatAgriKisanSection() {
 
         Button(
             onClick = {
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    aiKisanOutput = "⚠️ ${quota.message}"
+                    return@Button
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 scope.launch {
                     isAskingKisan = true
@@ -506,7 +523,7 @@ fun BharatAgriKisanSection() {
 }
 
 @Composable
-fun HealthWellnessLabSection() {
+fun HealthWellnessLabSection(viewModel: AsiViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var weightKg by remember { mutableStateOf("68") }
@@ -600,6 +617,11 @@ fun HealthWellnessLabSection() {
 
         OutlinedButton(
             onClick = {
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    aiWellnessPlan = "⚠️ ${quota.message}"
+                    return@OutlinedButton
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 scope.launch {
                     isGeneratingPlan = true
@@ -640,7 +662,7 @@ fun HealthWellnessLabSection() {
 }
 
 @Composable
-fun EmailResumeCopilotSection() {
+fun EmailResumeCopilotSection(viewModel: AsiViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var docType by remember { mutableStateOf("Email") }
@@ -686,6 +708,11 @@ fun EmailResumeCopilotSection() {
 
         Button(
             onClick = {
+                val quota = viewModel.tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+                if (!quota.allowed) {
+                    draftOutput = "⚠️ ${quota.message}"
+                    return@Button
+                }
                 CyberSoundEngine.playQuantumPulse(context)
                 scope.launch {
                     isDrafting = true

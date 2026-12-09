@@ -274,8 +274,9 @@ fun MasterToolUnlockDialog(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .defaultMinSize(minHeight = 52.dp)
                             .testTag("unlock_single_tool_upi_button"),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyberGreen,
                             contentColor = Color.Black
@@ -296,7 +297,9 @@ fun MasterToolUnlockDialog(
                                 "UNLOCK ${spec.tierLabel.uppercase()} • ₹${spec.priceInr} (UPI)"
                             },
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 12.sp
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
 
@@ -318,7 +321,7 @@ fun MasterToolUnlockDialog(
                                     checkoutTarget = CheckoutTarget(
                                         itemType = PaymentItemType.VIP_PLAN,
                                         itemKey = SubscriptionTier.SOVEREIGN_VIP.name,
-                                        itemTitle = "${SubscriptionTier.SOVEREIGN_VIP.title} (28 days)",
+                                        itemTitle = "${SubscriptionTier.SOVEREIGN_VIP.title} • 28 days",
                                         amountInr = spec.upgradeVipPriceInr,
                                         vipTierToSync = SubscriptionTier.SOVEREIGN_VIP,
                                         successLabel = SubscriptionTier.SOVEREIGN_VIP.title
@@ -327,8 +330,9 @@ fun MasterToolUnlockDialog(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .defaultMinSize(minHeight = 50.dp)
                                 .testTag("unlock_sovereign_vip_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFFD97706),
                                 contentColor = Color.White
@@ -342,9 +346,11 @@ fun MasterToolUnlockDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "UNLOCK ALL PRO TOOLS • SOVEREIGN VIP ₹${spec.upgradeVipPriceInr}",
+                                text = "UNLOCK ALL PRO TOOLS • VIP ₹${spec.upgradeVipPriceInr}",
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }

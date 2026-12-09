@@ -919,14 +919,14 @@ object HubOptionsCatalog {
         ),
         HubOptionItem(
             id = "opt_quick_orb",
-            title = "Omniscient Floating Quick Orb",
+            title = "03 Omniscient Quick Menu",
             category = "Super Intelligence",
-            description = "Persistent floating shortcut providing one-tap access to voice AI, camera scanner, and vault.",
+            description = "Bottom dock shortcut providing one-tap access to studios, globe, voice AI, camera scanner, and vault.",
             icon = Icons.Default.Lens,
-            badge = "ALWAYS ON",
+            badge = "DOCK MENU",
             onLaunch = { vm, ctx ->
-                vm.toggleQuickOrb(true)
-                Toast.makeText(ctx, "Floating Quick Orb Enabled", Toast.LENGTH_SHORT).show()
+                vm.toggleOmniscientOrbDialog(true)
+                Toast.makeText(ctx, "03 Omniscient Menu Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1364,7 +1364,7 @@ object HubOptionsCatalog {
             id = "opt_founder_clearance",
             title = "Founder & Sovereign VIP Access",
             category = "Security & Vault",
-            description = "Master Sovereign clearance for all 108 engines. Founder Pankaj Barman (verified account) or active 28-day VIP subscription required.",
+            description = "Master Sovereign clearance for all 134+ hub engines & 47 sovereign factories. Founder Pankaj Barman (verified account) or active 28-day VIP subscription required.",
             icon = Icons.Default.VerifiedUser,
             badge = "VIP CLEARANCE",
             onLaunch = { vm, ctx ->

@@ -1,6 +1,8 @@
 package com.example.components
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -34,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.example.auth.GoogleAuthHelper
 import com.example.billing.DirectUpiPaymentEngine
 import com.example.data.PaymentItemType
@@ -67,6 +72,7 @@ fun DirectUpiCheckoutDialog(
     val auth = remember { GoogleAuthHelper.getFirebaseAuthOrNull(context) }
 
     val ownerConfig by paymentViewModel.ownerPayoutConfig.collectAsState()
+    val activePaytmOrderId by paymentViewModel.activePaytmOrderId.collectAsState()
     val isBusy by paymentViewModel.isBusy.collectAsState()
     val actionMessage by paymentViewModel.actionMessage.collectAsState()
     val storeInstallInfo = remember(context) { StoreInstallerDetector.detect(context) }
@@ -84,6 +90,7 @@ fun DirectUpiCheckoutDialog(
     var showProofSection by remember { mutableStateOf(true) }
 
     var utrInput by remember { mutableStateOf("") }
+    var capturedTxnId by remember { mutableStateOf("") }
     var proofNote by remember { mutableStateOf("") }
     var screenshotBase64 by remember { mutableStateOf("") }
     var screenshotPreviewBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -91,16 +98,20 @@ fun DirectUpiCheckoutDialog(
     var isSigningIn by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
 
-    val upiUri = remember(ownerConfig, orderRef, amountInr, itemTitle) {
+    val userProfileId = paymentViewModel.userProfileId
+    val upiUri = remember(ownerConfig, orderRef, amountInr, itemTitle, userProfileId) {
         if (!ownerConfig.isConfigured) null
-        else DirectUpiPaymentEngine.buildUpiPayUri(
-            upiId = ownerConfig.upiId,
-            payeeName = ownerConfig.payeeName,
-            orderRef = orderRef,
-            note = "${ownerConfig.notePrefix.ifBlank { "03 Global ASI" }} - $itemTitle",
-            amountInr = amountInr,
-            merchantCode = ownerConfig.merchantCode
-        )
+        else {
+            val profileTag = userProfileId.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()
+            DirectUpiPaymentEngine.buildUpiPayUri(
+                upiId = ownerConfig.upiId,
+                payeeName = ownerConfig.payeeName,
+                orderRef = orderRef,
+                note = "${ownerConfig.notePrefix.ifBlank { "03 Global ASI" }} - $itemTitle$profileTag",
+                amountInr = amountInr,
+                merchantCode = ownerConfig.merchantCode
+            )
+        }
     }
 
     val qrBitmap = remember(upiUri, showQrCode) {
@@ -119,42 +130,19 @@ fun DirectUpiCheckoutDialog(
             data = activityResult.data
         )
         callbackResult = parsed
+        val confirmedTxnId = parsed.txnId.ifBlank { parsed.approvalRefNo }.trim()
+        if (confirmedTxnId.isNotBlank()) {
+            capturedTxnId = confirmedTxnId
+        }
+        if (DirectUpiPaymentEngine.isValidNpciUtr(confirmedTxnId)) {
+            utrInput = confirmedTxnId
+        } else if (parsed.txnId.isNotBlank() && utrInput.isBlank()) {
+            utrInput = parsed.txnId.filter { it.isDigit() }.take(12)
+        }
         if (parsed.status == UpiCallbackStatus.SUCCESS) {
             CyberSoundEngine.playQuantumPulse(context)
-            val confirmedTxnId = parsed.txnId.ifBlank { parsed.approvalRefNo }.trim()
-            val hasRealTxn = confirmedTxnId.length >= 8 &&
-                !confirmedTxnId.equals(orderRef, ignoreCase = true)
-            paymentViewModel.submitDirectUpiProof(
-                itemType = itemType,
-                itemKey = itemKey,
-                itemTitle = itemTitle,
-                amountInr = amountInr,
-                orderRef = orderRef,
-                ownerUpiId = ownerConfig.upiId,
-                paymentApp = lastSelectedApp.label,
-                upiTxnId = confirmedTxnId,
-                utrNumber = if (DirectUpiPaymentEngine.isValidNpciUtr(confirmedTxnId)) confirmedTxnId else "",
-                screenshotBase64 = "",
-                proofNote = if (hasRealTxn) {
-                    "Auto-verified via ${lastSelectedApp.label}"
-                } else {
-                    "UPI callback succeeded without TxnId — queued for Founder verification"
-                },
-                autoVerified = hasRealTxn,
-                onSubmitted = { proofId, unlocked ->
-                    if (unlocked) {
-                        onPaymentUnlocked("UPI_$confirmedTxnId", true)
-                    } else {
-                        showProofSection = true
-                    }
-                }
-            )
-        } else {
-            showProofSection = true
-            if (parsed.txnId.isNotBlank()) {
-                utrInput = parsed.txnId
-            }
         }
+        showProofSection = true
     }
 
     val screenshotPicker = rememberLauncherForActivityResult(
@@ -187,6 +175,27 @@ fun DirectUpiCheckoutDialog(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, activePaytmOrderId, ownerConfig.isPaytmGatewayReady) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val pendingOrder = activePaytmOrderId
+                if (!pendingOrder.isNullOrBlank() && ownerConfig.isPaytmGatewayReady) {
+                    paymentViewModel.verifyPaytmGatewayOrder(pendingOrder) { verifyRes ->
+                        if (verifyRes.unlocked) {
+                            CyberSoundEngine.playQuantumPulse(context)
+                            onPaymentUnlocked("PAYTM_$pendingOrder", true)
+                        } else if (verifyRes.message.isNotBlank()) {
+                            localError = verifyRes.message
+                        }
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -195,15 +204,18 @@ fun DirectUpiCheckoutDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.88f))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .clickable { onDismiss() }
-                .padding(horizontal = 14.dp, vertical = 18.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
-                    .fillMaxHeight(0.93f)
+                    .fillMaxHeight(0.94f)
                     .clickable(enabled = false) {}
                     .clip(RoundedCornerShape(22.dp))
                     .border(
@@ -217,7 +229,7 @@ fun DirectUpiCheckoutDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp)
+                        .padding(14.dp)
                 ) {
                     // Header
                     Row(
@@ -229,12 +241,12 @@ fun DirectUpiCheckoutDialog(
                             Text(
                                 text = "DIRECT OWNER UPI CHECKOUT",
                                 color = CyberGreen,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 0.6.sp
+                                letterSpacing = 0.5.sp
                             )
                             Text(
-                                text = "PhonePe • Google Pay • Paytm • BHIM (0% Store Fee)",
+                                text = "PhonePe • GPay • Paytm • BHIM (0% Store Fee)",
                                 color = Color(0xFF94A3B8),
                                 fontSize = 10.5.sp
                             )
@@ -249,13 +261,33 @@ fun DirectUpiCheckoutDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    localError?.takeIf { it.isNotBlank() }?.let { topErr ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF3B1219))
+                                .border(1.dp, Color(0xFFF87171), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = topErr,
+                                color = Color(0xFFFECACA),
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (isPlayStoreRestricted) {
                             Box(
@@ -304,19 +336,20 @@ fun DirectUpiCheckoutDialog(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Color(0xFF0C2238))
                                     .border(1.dp, CyberCyan.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                                    .padding(12.dp)
+                                    .padding(10.dp)
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         text = "Step 1: Sign in with Google First",
                                         color = CyberCyan,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Sign in so your automatic UPI receipt, UTR proof, VIP unlock & Ad credit sync safely to your account.",
+                                        text = "Link your Google account so UPI receipt, UTR proof & VIP unlock stay saved across devices.",
                                         color = Color(0xFFCBD5E1),
-                                        fontSize = 11.sp
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp
                                     )
                                     Button(
                                         onClick = {
@@ -350,7 +383,7 @@ fun DirectUpiCheckoutDialog(
                                         Text(
                                             text = if (isSigningIn) "Signing in..." else "Continue with Google",
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp
+                                            fontSize = 12.5.sp
                                         )
                                     }
                                 }
@@ -361,12 +394,12 @@ fun DirectUpiCheckoutDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(Color(0xFF0A1D30))
-                                .border(1.dp, CyberCyan.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                                .padding(14.dp)
+                                .border(1.dp, CyberCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(12.dp)
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -376,27 +409,40 @@ fun DirectUpiCheckoutDialog(
                                         Text(
                                             text = itemTitle,
                                             color = Color.White,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 17.sp,
+                                            maxLines = 2
                                         )
                                         Text(
                                             text = "Order Ref: $orderRef",
                                             color = Color(0xFF94A3B8),
-                                            fontSize = 10.5.sp
+                                            fontSize = 10.sp
                                         )
+                                        if (userProfileId.isNotBlank()) {
+                                            Text(
+                                                text = "03 Profile ID: $userProfileId",
+                                                color = CyberCyan,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(Color(0xFF064E3B))
                                             .border(1.dp, CyberGreen, RoundedCornerShape(10.dp))
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            .padding(horizontal = 11.dp, vertical = 5.dp)
                                     ) {
                                         Text(
                                             text = "₹$amountInr",
                                             color = CyberGreen,
-                                            fontSize = 17.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -413,23 +459,23 @@ fun DirectUpiCheckoutDialog(
                                             Text(
                                                 text = "Direct Receiver (Owner Original Account):",
                                                 color = Color(0xFFFBBF24),
-                                                fontSize = 10.5.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
                                                 text = "${ownerConfig.payeeName} • ${ownerConfig.upiId}",
                                                 color = Color.White,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                lineHeight = 15.sp
                                             )
-                                            if (ownerConfig.bankLabel.isNotBlank()) {
-                                                Text(
-                                                    text = ownerConfig.bankLabel,
-                                                    color = Color(0xFF94A3B8),
-                                                    fontSize = 10.5.sp
-                                                )
-                                            }
+                                            Text(
+                                                text = "Verified Merchant UPI (Receive-Only • Founder Bank Check)",
+                                                color = Color(0xFF94A3B8),
+                                                fontSize = 10.sp
+                                            )
                                         }
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         OutlinedButton(
                                             onClick = {
                                                 clipboard.setText(AnnotatedString(ownerConfig.upiId))
@@ -528,9 +574,9 @@ fun DirectUpiCheckoutDialog(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = when (res.status) {
-                                            UpiCallbackStatus.SUCCESS -> "✅ PAYMENT SUCCESSFUL (AUTO-VERIFIED)"
-                                            UpiCallbackStatus.SUBMITTED -> "⏳ UPI PENDING — SUBMIT UTR OR SCREENSHOT BELOW"
-                                            else -> "⚠️ PAYMENT NOT AUTO-CONFIRMED — NEED PROOF OR RETRY"
+                                            UpiCallbackStatus.SUCCESS -> "✅ UPI APP RETURNED — ATTACH SCREENSHOT & SUBMIT PROOF"
+                                            UpiCallbackStatus.SUBMITTED -> "⏳ UPI PENDING — SUBMIT UTR + SCREENSHOT BELOW"
+                                            else -> "⚠️ PAYMENT NOT CONFIRMED — NEED PROOF OR RETRY"
                                         },
                                         color = bannerColor,
                                         fontSize = 12.sp,
@@ -542,11 +588,118 @@ fun DirectUpiCheckoutDialog(
                                         fontSize = 11.5.sp,
                                         lineHeight = 15.sp
                                     )
+                                    if (res.status == UpiCallbackStatus.SUCCESS || res.status == UpiCallbackStatus.SUBMITTED) {
+                                        Text(
+                                            text = "Neeche 12-digit UTR confirm karein, Payment Screenshot attach karein, aur apna 03 Profile ID ke saath Submit dabayein.",
+                                            color = Color(0xFFFDE68A),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = 15.sp
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        // Step 2: Launch Any Payment App (PhonePe, GPay, Paytm, BHIM, Chooser)
+                        // Step 2: Instant Automatic Paytm Business Gateway (when backend server URL is live)
+                        if (ownerConfig.isPaytmGatewayReady) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF06251F))
+                                    .border(1.5.dp, CyberGreen, RoundedCornerShape(14.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "⚡ PAYTM BUSINESS • AUTOMATIC INSTANT VIP",
+                                        color = CyberGreen,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = "Paytm, PhonePe, GPay ya Card se pay karein — server real-time verify karke bina wait ke VIP turant ON karega (MID: ${ownerConfig.paytmMid}).",
+                                        color = Color(0xFFCBD5E1),
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (!paymentViewModel.isSignedIn) {
+                                                localError = "Step 1 me pehle Google Sign-In karein."
+                                                return@Button
+                                            }
+                                            localError = null
+                                            paymentViewModel.initiatePaytmGatewayOrder(
+                                                itemType = itemType,
+                                                itemKey = itemKey,
+                                                itemTitle = itemTitle,
+                                                amountInr = amountInr,
+                                                onInitiated = { initRes ->
+                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(initRes.checkoutPageUrl))
+                                                    runCatching { context.startActivity(intent) }
+                                                        .onFailure {
+                                                            localError = "Browser launch failed. Please install a web browser or use UPI QR below."
+                                                        }
+                                                },
+                                                onError = { errMsg ->
+                                                    localError = errMsg
+                                                }
+                                            )
+                                        },
+                                        enabled = !isBusy,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("pay_automatic_paytm_gateway_button"),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = CyberGreen,
+                                            contentColor = Color.Black
+                                        ),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isBusy) "Connecting Paytm..." else "Pay ₹$amountInr Automatically via Paytm",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 12.5.sp
+                                        )
+                                    }
+
+                                    if (!activePaytmOrderId.isNullOrBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val pendingOrder = activePaytmOrderId ?: return@OutlinedButton
+                                                paymentViewModel.verifyPaytmGatewayOrder(pendingOrder) { verifyRes ->
+                                                    if (verifyRes.unlocked) {
+                                                        CyberSoundEngine.playQuantumPulse(context)
+                                                        onPaymentUnlocked("PAYTM_$pendingOrder", true)
+                                                    } else {
+                                                        localError = verifyRes.message
+                                                    }
+                                                }
+                                            },
+                                            enabled = !isBusy,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("recheck_paytm_gateway_order_button"),
+                                            border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = "Re-Check Paytm Payment Status",
+                                                color = CyberCyan,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Launch Any Payment App (PhonePe, GPay, Paytm, BHIM, Chooser)
                         if (ownerConfig.isConfigured && upiUri != null) {
                             Text(
                                 text = "Choose Your Payment App (Enter PIN to Send Directly)",
@@ -616,13 +769,15 @@ fun DirectUpiCheckoutDialog(
                                                         Text(
                                                             text = appTarget.label,
                                                             color = Color.White,
-                                                            fontSize = 12.5.sp,
-                                                            fontWeight = FontWeight.Bold
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1
                                                         )
                                                         Text(
                                                             text = if (isInstalled) "Tap to Pay ₹$amountInr" else "Open / Fallback",
                                                             color = if (isInstalled) accent else Color(0xFF64748B),
-                                                            fontSize = 10.sp
+                                                            fontSize = 10.sp,
+                                                            maxLines = 1
                                                         )
                                                     }
                                                     Icon(
@@ -716,15 +871,16 @@ fun DirectUpiCheckoutDialog(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Paid? Submit 12-Digit UTR or Screenshot",
+                                            text = "Paid? Submit UTR + Screenshot + Profile ID",
                                             color = Color(0xFFFBBF24),
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "UPI app se automatic verify na ho toh 12-digit UTR ya Screenshot bhejein — Founder verify karte hi plan ON hoga.",
+                                            text = "12-digit UTR, Payment Screenshot aur aapka 03 Profile ID teeno zaroori hain — Founder verify karte hi plan ON hoga.",
                                             color = Color(0xFF94A3B8),
-                                            fontSize = 10.5.sp
+                                            fontSize = 10.5.sp,
+                                            lineHeight = 14.sp
                                         )
                                     }
                                     Icon(
@@ -735,10 +891,54 @@ fun DirectUpiCheckoutDialog(
                                 }
 
                                 if (showProofSection) {
+                                    // Auto-locked 03 Profile ID row (cannot be spoofed to another account)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFF081423))
+                                            .border(1.dp, CyberCyan.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "03 Profile ID (Auto-Locked to Your Google Account)",
+                                                    color = Color(0xFF94A3B8),
+                                                    fontSize = 10.sp
+                                                )
+                                                Text(
+                                                    text = userProfileId.ifBlank { "Sign in with Google above to activate ID" },
+                                                    color = if (userProfileId.isNotBlank()) CyberCyan else Color(0xFFFBBF24),
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.testTag("checkout_locked_profile_id")
+                                                )
+                                            }
+                                            if (userProfileId.isNotBlank()) {
+                                                TextButton(
+                                                    onClick = {
+                                                        clipboard.setText(AnnotatedString(userProfileId))
+                                                        Toast.makeText(context, "Profile ID copied: $userProfileId", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                        .testTag("copy_checkout_profile_id_button")
+                                                ) {
+                                                    Text("Copy ID", color = CyberGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
+                                    }
+
                                     OutlinedTextField(
                                         value = utrInput,
-                                        onValueChange = { utrInput = it.filter { ch -> ch.isLetterOrDigit() }.take(40); localError = null },
-                                        label = { Text("12-Digit UTR / UPI Ref No. (Founder Verify)", fontSize = 11.sp) },
+                                        onValueChange = { utrInput = it.filter { ch -> ch.isDigit() }.take(12); localError = null },
+                                        label = { Text("12-Digit UTR / UPI Ref No. (Required)", fontSize = 11.sp) },
                                         placeholder = { Text("e.g. 432819283746", fontSize = 12.sp) },
                                         singleLine = true,
                                         colors = OutlinedTextFieldDefaults.colors(
@@ -785,23 +985,26 @@ fun DirectUpiCheckoutDialog(
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("pick_payment_screenshot_button"),
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            if (screenshotBase64.isNotBlank()) CyberGreen else CyberCyan
+                                        ),
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.AddPhotoAlternate,
                                             contentDescription = "Attach Payment Screenshot",
-                                            tint = CyberCyan,
+                                            tint = if (screenshotBase64.isNotBlank()) CyberGreen else CyberCyan,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = when {
                                                 isCompressingShot -> "Compressing screenshot..."
-                                                screenshotBase64.isNotBlank() -> "Change Payment Screenshot ✓"
-                                                else -> "Attach Payment Screenshot (Photo Picker)"
+                                                screenshotBase64.isNotBlank() -> "Payment Screenshot Attached ✓ (Tap to Change)"
+                                                else -> "Attach Payment Screenshot (Required)"
                                             },
-                                            color = CyberCyan,
+                                            color = if (screenshotBase64.isNotBlank()) CyberGreen else CyberCyan,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -866,14 +1069,17 @@ fun DirectUpiCheckoutDialog(
                                             val cleanUtr = utrInput.trim()
                                             val validUtr = DirectUpiPaymentEngine.isValidNpciUtr(cleanUtr)
                                             when {
-                                                !paymentViewModel.isSignedIn -> {
-                                                    localError = "Please sign in with Google above before verifying payment."
+                                                !paymentViewModel.isSignedIn || !userProfileId.matches(Regex("^ASI03-[0-9]{8}$")) -> {
+                                                    localError = "Step 1 me Google Sign-In karein taaki aapka 03 Profile ID active ho sake."
                                                 }
                                                 !ownerConfig.isConfigured -> {
                                                     localError = "Payment receiver is initializing. Please retry shortly."
                                                 }
-                                                !validUtr && screenshotBase64.length < 100 -> {
-                                                    localError = "Enter your valid 12-digit numeric UTR number (e.g. 432819283746) OR attach a Payment Screenshot."
+                                                !validUtr -> {
+                                                    localError = "Valid 12-digit numeric UTR number daalein (e.g. 432819283746)."
+                                                }
+                                                screenshotBase64.length < 100 -> {
+                                                    localError = "Payment Screenshot attach karna zaroori hai (UTR + Screenshot + Profile ID teeno required)."
                                                 }
                                                 else -> {
                                                     localError = null
@@ -886,7 +1092,7 @@ fun DirectUpiCheckoutDialog(
                                                         orderRef = orderRef,
                                                         ownerUpiId = ownerConfig.upiId,
                                                         paymentApp = lastSelectedApp.label,
-                                                        upiTxnId = "",
+                                                        upiTxnId = capturedTxnId,
                                                         utrNumber = cleanUtr,
                                                         screenshotBase64 = screenshotBase64,
                                                         proofNote = proofNote,
@@ -913,18 +1119,18 @@ fun DirectUpiCheckoutDialog(
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
                                         Text(
-                                            text = if (isBusy) "Submitting Proof..." else "Submit UTR / Screenshot for Verification",
+                                            text = if (isBusy) "Submitting Proof..." else "Submit UTR + Screenshot + Profile ID",
                                             fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 12.5.sp
+                                            fontSize = 12.sp
                                         )
                                     }
                                 }
                             }
                         }
 
-                        if (!localError.isNullOrBlank()) {
+                        localError?.takeIf { it.isNotBlank() }?.let { errMsg ->
                             Text(
-                                text = localError!!,
+                                text = errMsg,
                                 color = Color(0xFFFCA5A5),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium

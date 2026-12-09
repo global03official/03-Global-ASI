@@ -42,6 +42,7 @@ fun ASIBotScreen(
     val messages by viewModel.chatMessages.collectAsState()
     val isGenerating by viewModel.isGenerating.collectAsState()
     val selectedLang by viewModel.selectedLanguage.collectAsState()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -55,6 +56,7 @@ fun ASIBotScreen(
         modifier = modifier
             .fillMaxSize()
             .background(CyberBackground)
+            .imePadding()
             .padding(horizontal = 16.dp)
     ) {
         LazyColumn(
@@ -246,6 +248,14 @@ fun ASIBotScreen(
                 }
             }
 
+            item {
+                com.example.components.DailyQuotaCompactStrip(
+                    status = quotaState.chatAndVoice,
+                    tier = quotaState.tier,
+                    onUpgradeClick = { viewModel.toggleSubscriptionDialog(true) }
+                )
+            }
+
             // Chat Messages
             items(messages) { msg ->
                 ChatBubbleRow(msg = msg)
@@ -354,7 +364,7 @@ fun ASIBotScreen(
                         if (photoItem != null) viewModel.openStudioModal(photoItem)
                     },
                     Triple("📷 Camera", Icons.Default.CameraAlt) {
-                        viewModel.sendMessage("Camera neural analysis activated. Scanning optical field...")
+                        viewModel.toggleNeuralVisionDialog(true)
                     },
                     Triple("📹 Video 4K", Icons.Default.Videocam) {
                         val videoItem = FactoryData.allFactories.firstOrNull { it.id == "video_studio" }

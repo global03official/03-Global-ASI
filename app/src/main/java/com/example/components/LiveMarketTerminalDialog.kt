@@ -430,6 +430,11 @@ fun LiveMarketTerminalDialog(
                             Button(
                                 onClick = {
                                     if (isAnalyzingAi) return@Button
+                                    val quota = viewModel.tryConsumeAiQuota(com.example.data.DailyQuotaBucket.VIP_AI_LABS)
+                                    if (!quota.allowed) {
+                                        aiAnalysis = "⚠️ ${quota.message}"
+                                        return@Button
+                                    }
                                     CyberSoundEngine.playQuantumPulse(context)
                                     isAnalyzingAi = true
                                     aiAnalysis = "Running 03 AI Market Brief..."

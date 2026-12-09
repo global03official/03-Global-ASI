@@ -110,27 +110,77 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     )
     val pinnedFactoryIds: StateFlow<Set<String>> = _pinnedFactoryIds.asStateFlow()
 
-    // Daily Free AI Work Agent Quota (1 free task/day on FREE tier; unlimited on Agent Pro ₹599 / Sovereign VIP ₹999)
+    // Unified Daily AI Quota Engine (protects Cloud Gemini / Firebase margin across FREE & ALL VIP Plans)
     private val agentQuotaPrefs = application.getSharedPreferences("asi_agent_quota_v1", android.content.Context.MODE_PRIVATE)
-    private fun todayDateKey(): String =
-        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    private val dailyQuotaPrefs = application.getSharedPreferences("asi_daily_quota_v1", android.content.Context.MODE_PRIVATE)
+    private val dailyQuotaTracker = DailyQuotaTracker(
+        store = SharedPreferencesDailyQuotaStore(dailyQuotaPrefs),
+        legacyAgentPrefs = agentQuotaPrefs
+    )
+    private var syncedFounderStatus = false
+    private var syncedProToolKeys: Set<String> = emptySet()
 
-    private fun computeRemainingFreeAgentTasks(): Int {
-        val today = todayDateKey()
-        val storedDate = agentQuotaPrefs.getString("quota_date", "")
-        val usedToday = if (storedDate == today) agentQuotaPrefs.getInt("used_count", 0) else 0
-        return (1 - usedToday).coerceAtLeast(0)
-    }
+    private val _dailyQuotaState = MutableStateFlow(
+        dailyQuotaTracker.snapshot(
+            tier = playBillingManager.uiState.value.entitledTier,
+            unlockedProToolKeys = emptySet(),
+            isVerifiedFounder = false
+        )
+    )
+    val dailyQuotaState: StateFlow<DailyQuotaSnapshot> = _dailyQuotaState.asStateFlow()
 
-    private val _remainingFreeAgentTasksToday = MutableStateFlow(computeRemainingFreeAgentTasks())
+    private val _quotaLimitAlert = MutableStateFlow<String?>(null)
+    val quotaLimitAlert: StateFlow<String?> = _quotaLimitAlert.asStateFlow()
+
+    private val _remainingFreeAgentTasksToday = MutableStateFlow(_dailyQuotaState.value.agentAndCode.remainingToday)
     val remainingFreeAgentTasksToday: StateFlow<Int> = _remainingFreeAgentTasksToday.asStateFlow()
 
+    private fun refreshDailyQuotaSnapshot() {
+        val snap = dailyQuotaTracker.snapshot(
+            tier = _currentSubscriptionTier.value,
+            unlockedProToolKeys = syncedProToolKeys,
+            isVerifiedFounder = syncedFounderStatus
+        )
+        _dailyQuotaState.value = snap
+        _remainingFreeAgentTasksToday.value = snap.agentAndCode.remainingToday
+    }
+
+    fun syncEntitlementContext(isVerifiedFounder: Boolean, unlockedProToolKeys: Set<String>) {
+        if (syncedFounderStatus != isVerifiedFounder || syncedProToolKeys != unlockedProToolKeys) {
+            syncedFounderStatus = isVerifiedFounder
+            syncedProToolKeys = unlockedProToolKeys
+            refreshDailyQuotaSnapshot()
+        }
+    }
+
+    fun clearQuotaLimitAlert() {
+        _quotaLimitAlert.value = null
+    }
+
+    fun tryConsumeAiQuota(bucket: DailyQuotaBucket): DailyQuotaConsumeResult {
+        val result = dailyQuotaTracker.tryConsume(
+            bucket = bucket,
+            tier = _currentSubscriptionTier.value,
+            unlockedProToolKeys = syncedProToolKeys,
+            isVerifiedFounder = syncedFounderStatus
+        )
+        refreshDailyQuotaSnapshot()
+        if (!result.allowed) {
+            _quotaLimitAlert.value = result.message
+        }
+        return result
+    }
+
     fun isAgentWorkAllowedNow(isVerifiedFounder: Boolean): Boolean {
-        if (isVerifiedFounder) return true
-        if (_currentSubscriptionTier.value.rank >= SubscriptionTier.AGENT_PRO.rank) return true
-        val remaining = computeRemainingFreeAgentTasks()
-        _remainingFreeAgentTasksToday.value = remaining
-        return remaining > 0
+        val effectiveFounder = isVerifiedFounder || syncedFounderStatus
+        val snap = dailyQuotaTracker.snapshot(
+            tier = _currentSubscriptionTier.value,
+            unlockedProToolKeys = syncedProToolKeys,
+            isVerifiedFounder = effectiveFounder
+        )
+        _dailyQuotaState.value = snap
+        _remainingFreeAgentTasksToday.value = snap.agentAndCode.remainingToday
+        return !snap.agentAndCode.isExhausted
     }
 
     // Dialogs
@@ -268,9 +318,11 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun recomputeEffectiveSubscriptionTier(playTier: SubscriptionTier) {
-        if (founderMasterOverride) return
-        _currentSubscriptionTier.value =
-            if (verifiedDirectUpiTier.rank > playTier.rank) verifiedDirectUpiTier else playTier
+        if (!founderMasterOverride) {
+            _currentSubscriptionTier.value =
+                if (verifiedDirectUpiTier.rank > playTier.rank) verifiedDirectUpiTier else playTier
+        }
+        refreshDailyQuotaSnapshot()
     }
 
     // Bot / Chat
@@ -326,6 +378,11 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun executeMatrixEngine() {
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+        if (!quota.allowed) {
+            _matrixOutput.value = "⚠️ ${quota.message}"
+            return
+        }
         val p = _matrixPrompt.value.trim().ifEmpty {
             "Explain cause and effect in thermal dissipation vs entropy loss, then propose an optimized architecture."
         }
@@ -525,7 +582,7 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         when (factory.id) {
             "photo_studio" -> _showPhotoEditorDialog.value = true
             "video_studio" -> _showVideoEditorDialog.value = true
-            "voice_cloning", "live_conversational_voice" -> _currentTab.value = NavigationTab.VOICE_03_AI
+            "voice_cloning", "live_conversational_voice" -> setTab(NavigationTab.VOICE_03_AI)
             "multi_agent_war_room" -> _showWarRoomDialog.value = true
             "satellite_constellation" -> _showSatelliteDialog.value = true
             "bci_telepathy" -> _showNeuralBciDialog.value = true
@@ -641,7 +698,9 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun toggleBciMode(active: Boolean) { _isBciModeActive.value = active }
     fun toggleStealthCamouflage(show: Boolean) { _isStealthCamouflageActive.value = show }
-    fun toggleAgentMode(active: Boolean) { if (active) _currentTab.value = NavigationTab.AI_AGENT }
+    fun toggleAgentMode(active: Boolean) {
+        setTab(if (active) NavigationTab.AI_AGENT else NavigationTab.ASI_BOT)
+    }
 
     // Security & Features
     fun toggleQuantumVault(enabled: Boolean) { _isPostQuantumVaultActive.value = enabled }
@@ -692,6 +751,7 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         voiceAssistant.vibrate(40)
         founderMasterOverride = tier != SubscriptionTier.FREE
         _currentSubscriptionTier.value = tier
+        refreshDailyQuotaSnapshot()
     }
 
     fun launchBillingPurchase(activity: Activity, tier: SubscriptionTier) {
@@ -715,6 +775,16 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     // Bot Chat Message (powered by Firebase AI Logic Gemini streaming)
     fun sendMessage(userText: String) {
         if (userText.isBlank()) return
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.CHAT_AND_VOICE)
+        if (!quota.allowed) {
+            _chatMessages.value = _chatMessages.value + ChatMessage(
+                sender = "03 ASI",
+                text = "⚠️ ${quota.message}",
+                isUser = false,
+                latencyMs = 1
+            )
+            return
+        }
         voiceAssistant.vibrate(25)
         val userMsg = ChatMessage(
             sender = "User",
@@ -928,6 +998,12 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     fun sendVoiceQuery(query: String = "") {
         val q = if (query.isNotBlank()) query else _voiceInputText.value
         if (q.isBlank()) return
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.CHAT_AND_VOICE)
+        if (!quota.allowed) {
+            _voiceError.value = quota.message
+            _aiVoiceOutput.value = "⚠️ ${quota.message}"
+            return
+        }
         if (query.isBlank()) {
             _voiceInputText.value = ""
         }
@@ -1004,6 +1080,12 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     @OptIn(PublicPreviewAPI::class)
     fun startLiveHumanConversation() {
         if (_isLiveVoiceSessionActive.value) return
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.CHAT_AND_VOICE)
+        if (!quota.allowed) {
+            _voiceError.value = quota.message
+            _voiceStatus.value = "Daily Limit Reached (${quota.dailyLimit}/day)"
+            return
+        }
         _voiceError.value = null
         _isVoiceActive.value = true
         voiceAssistant.stop()
@@ -1102,15 +1184,11 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun startAutonomousAgentWork(context: android.content.Context) {
-        if (_currentSubscriptionTier.value.rank < SubscriptionTier.AGENT_PRO.rank) {
-            val today = todayDateKey()
-            val storedDate = agentQuotaPrefs.getString("quota_date", "")
-            val usedToday = if (storedDate == today) agentQuotaPrefs.getInt("used_count", 0) else 0
-            agentQuotaPrefs.edit()
-                .putString("quota_date", today)
-                .putInt("used_count", usedToday + 1)
-                .apply()
-            _remainingFreeAgentTasksToday.value = (1 - (usedToday + 1)).coerceAtLeast(0)
+        if (_isAgentRunning.value) return
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.AGENT_AND_CODE)
+        if (!quota.allowed) {
+            android.widget.Toast.makeText(context, quota.message, android.widget.Toast.LENGTH_LONG).show()
+            return
         }
         val goal = if (_agentGoalInput.value.isNotBlank()) _agentGoalInput.value else "Execute autonomous work for ${_agentRole.value.title}"
         executeAgentWorkflow(goal)
@@ -1144,6 +1222,11 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         val p = _photoPrompt.value.trim()
         if (p.isEmpty()) {
             _photoStatusText.value = "Enter a prompt first"
+            return
+        }
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.IMAGE_GEN)
+        if (!quota.allowed) {
+            _photoStatusText.value = "⚠️ ${quota.message}"
             return
         }
         viewModelScope.launch {
@@ -1180,6 +1263,11 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
             _videoStatusText.value = "Enter a video prompt first"
             return
         }
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.VIP_AI_LABS)
+        if (!quota.allowed) {
+            _videoStatusText.value = "⚠️ ${quota.message}"
+            return
+        }
         viewModelScope.launch {
             _isVideoGenerating.value = true
             _videoProgress.value = 0.25f
@@ -1210,6 +1298,11 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     fun runTerminalCode() {
         val code = _terminalCode.value.trim()
         if (code.isEmpty()) return
+        val quota = tryConsumeAiQuota(DailyQuotaBucket.AGENT_AND_CODE)
+        if (!quota.allowed) {
+            _terminalOutput.value = "⚠️ ${quota.message}"
+            return
+        }
         viewModelScope.launch {
             _isTerminalRunning.value = true
             _terminalOutput.value = "Analyzing & tracing code with 03 AI Compiler Check..."

@@ -54,33 +54,7 @@ object VideoStudioEngine {
         }
     }
 
-    fun buildDefaultSampleClips(): List<VideoClipItem> {
-        val clip1 = VideoClipItem(
-            id = "sample_clip_1",
-            title = "03 Assistant Showcase",
-            sampleType = "03 Assistant",
-            rawDurationMs = 8000L,
-            trimStartMs = 0L,
-            trimEndMs = 8000L,
-            transitionAfter = "Dissolve",
-            thumbnails = (0..4).map { idx ->
-                createSampleVideoFrame("03 Assistant", idx * 1600L, 160, 220)
-            }
-        )
-        val clip2 = VideoClipItem(
-            id = "sample_clip_2",
-            title = "Hypersonic Mach 7",
-            sampleType = "Hypersonic",
-            rawDurationMs = 7000L,
-            trimStartMs = 0L,
-            trimEndMs = 7000L,
-            transitionAfter = "Zoom",
-            thumbnails = (0..4).map { idx ->
-                createSampleVideoFrame("Hypersonic", idx * 1400L, 160, 220)
-            }
-        )
-        return listOf(clip1, clip2)
-    }
+    fun buildDefaultSampleClips(): List<VideoClipItem> = emptyList()
 
     fun createSampleVideoFrame(
         sampleType: String,
@@ -195,102 +169,114 @@ object VideoStudioEngine {
             }
 
             else -> {
-                // "03 Assistant" phone showcase scene matching the uploaded screenshots
-                val stage = Paint().apply { color = 0xFFE5E7EB.toInt() }
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), stage)
-
-                // Phone frame
-                val padX = width * 0.08f
-                val padY = height * 0.04f
-                val cardRect = RectF(padX, padY, width - padX, height - padY)
-                val phonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF070C16.toInt() }
-                canvas.drawRoundRect(cardRect, width * 0.06f, width * 0.06f, phonePaint)
-
-                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFFFFFFF.toInt()
-                    style = Paint.Style.STROKE
-                    strokeWidth = width * 0.018f
-                }
-                canvas.drawRoundRect(cardRect, width * 0.06f, width * 0.06f, borderPaint)
-
-                // Top header "03 Assistant"
-                val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.WHITE
-                    textSize = width * 0.044f
-                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                }
-                canvas.drawText("● 03 Assistant", padX + width * 0.07f, padY + height * 0.08f, titlePaint)
-
-                // SOS pill & battery pill
-                val sosPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF7F1D1D.toInt() }
-                canvas.drawRoundRect(
-                    RectF(width * 0.30f, padY + height * 0.11f, width * 0.44f, padY + height * 0.145f),
-                    20f, 20f, sosPaint
-                )
-                val sosTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFFCA5A5.toInt()
-                    textSize = width * 0.025f
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText("SOS", width * 0.37f, padY + height * 0.134f, sosTxt)
-
-                // Speed Dial cards
-                val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0F172A.toInt() }
-                for (i in 0..2) {
-                    val left = padX + width * 0.05f + i * (width * 0.255f)
-                    canvas.drawRoundRect(
-                        RectF(left, height * 0.32f, left + width * 0.23f, height * 0.39f),
-                        16f, 16f, cardBg
-                    )
-                }
-
-                // Glowing Animated Neural Voice Orb in center
-                val cx = width / 2f
-                val cy = height * 0.57f
-                val orbR = width * 0.15f
-                val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    shader = RadialGradient(
-                        cx, cy, orbR * 1.4f,
-                        intArrayOf(0xAA00E5FF.toInt(), 0x558B5CF6.toInt(), 0x00000000),
-                        null, Shader.TileMode.CLAMP
-                    )
-                }
-                canvas.drawCircle(cx, cy, orbR * 1.4f, glow)
-
-                val orbit1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF00E5FF.toInt()
-                    style = Paint.Style.STROKE
-                    strokeWidth = width * 0.008f
-                }
-                val orbit2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFEC4899.toInt()
-                    style = Paint.Style.STROKE
-                    strokeWidth = width * 0.008f
-                }
-                canvas.save()
-                canvas.rotate(t * 60f, cx, cy)
-                canvas.drawOval(RectF(cx - orbR, cy - orbR * 0.65f, cx + orbR, cy + orbR * 0.65f), orbit1)
-                canvas.rotate(60f, cx, cy)
-                canvas.drawOval(RectF(cx - orbR, cy - orbR * 0.65f, cx + orbR, cy + orbR * 0.65f), orbit2)
-                canvas.restore()
-
-                val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0F172A.toInt() }
-                canvas.drawCircle(cx, cy, orbR * 0.45f, corePaint)
-                canvas.drawCircle(cx, cy, orbR * 0.45f, orbit1)
-
-                // Voice prompt pill
-                canvas.drawRoundRect(
-                    RectF(padX + width * 0.06f, height * 0.73f, width - padX - width * 0.06f, height * 0.78f),
-                    24f, 24f, cardBg
-                )
-                val promptTxt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFF93C5FD.toInt()
-                    textSize = width * 0.03f
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText("\"speed dial Police SOS\"", cx, height * 0.762f, promptTxt)
+                return createWelcome3DFrame(timeMs, width, height)
             }
         }
+        return bmp
+    }
+
+    fun createWelcome3DFrame(
+        timeMs: Long,
+        width: Int = 540,
+        height: Int = 780
+    ): Bitmap {
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val t = timeMs / 1000f
+        val cx = width / 2f
+        val cy = height * 0.45f
+
+        // Deep cyber gradient background
+        val bgPaint = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, width.toFloat(), height.toFloat(),
+                intArrayOf(0xFF030712.toInt(), 0xFF0A1428.toInt(), 0xFF140D29.toInt()),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+        // 3D vanishing-point perspective floor grid
+        val hy = height * 0.56f
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0x4400E5FF
+            strokeWidth = maxOf(1f, width * 0.003f)
+        }
+        for (i in -6..6) {
+            canvas.drawLine(cx + i * width * 0.05f, hy, cx + i * width * 0.34f, height.toFloat(), gridPaint)
+        }
+        val scroll = (t * 0.55f) % 1f
+        for (r in 1..7) {
+            val f = ((r / 7f + scroll) % 1f)
+            val y = hy + (height - hy) * (f * f)
+            canvas.drawLine(0f, y, width.toFloat(), y, gridPaint)
+        }
+
+        // Ambient 3D halo behind text
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                cx, cy, width * 0.42f,
+                intArrayOf(0x5500E5FF, 0x33FF5722, 0x00000000),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(cx, cy, width * 0.42f, glowPaint)
+
+        // Orbiting 3D tilted holographic rings
+        val ringR = width * 0.28f
+        val ring1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xAA00E5FF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(1.5f, width * 0.006f)
+        }
+        val ring2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xAAFF5722.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = maxOf(1.5f, width * 0.006f)
+        }
+        canvas.save()
+        canvas.rotate(-14f + sin(t * 1.4f) * 6f, cx, cy)
+        canvas.drawOval(RectF(cx - ringR, cy - ringR * 0.36f, cx + ringR, cy + ringR * 0.36f), ring1)
+        canvas.rotate(28f + cos(t * 1.1f) * 6f, cx, cy)
+        canvas.drawOval(RectF(cx - ringR * 0.92f, cy - ringR * 0.32f, cx + ringR * 0.92f, cy + ringR * 0.32f), ring2)
+        canvas.restore()
+
+        // 3D Extruded "WELCOME TO"
+        val welcomeSize = width * 0.078f
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = welcomeSize
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.14f
+        }
+        for (depth in 6 downTo 1) {
+            subPaint.color = if (depth > 3) 0xFF0F172A.toInt() else 0xFF1E3A8A.toInt()
+            canvas.drawText("WELCOME TO", cx + depth * 1.4f, cy - height * 0.06f + depth * 1.4f, subPaint)
+        }
+        subPaint.color = 0xFFE0F2FE.toInt()
+        canvas.drawText("WELCOME TO", cx, cy - height * 0.06f, subPaint)
+
+        // 3D Extruded Hero "03"
+        val heroSize = width * 0.24f
+        val heroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = heroSize
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        for (depth in 12 downTo 1) {
+            heroPaint.color = when {
+                depth > 8 -> 0xFF090D1A.toInt()
+                depth > 4 -> 0xFF9A3412.toInt()
+                else -> 0xFF0284C7.toInt()
+            }
+            canvas.drawText("03", cx + depth * 1.8f, cy + height * 0.13f + depth * 1.8f, heroPaint)
+        }
+        heroPaint.shader = LinearGradient(
+            cx - width * 0.15f, cy, cx + width * 0.15f, cy + height * 0.14f,
+            intArrayOf(0xFF00E5FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF7043.toInt()),
+            null, Shader.TileMode.CLAMP
+        )
+        canvas.drawText("03", cx, cy + height * 0.13f, heroPaint)
         return bmp
     }
 
@@ -318,7 +304,7 @@ object VideoStudioEngine {
                 rawDurationMs = durationMs,
                 trimStartMs = 0L,
                 trimEndMs = durationMs,
-                thumbnails = thumbs.ifEmpty { listOf(createSampleVideoFrame("03 Assistant", 0L, 120, 160)) }
+                thumbnails = thumbs.ifEmpty { listOf(createWelcome3DFrame(0L, 120, 160)) }
             )
         } catch (_: Exception) {
             null
@@ -370,7 +356,7 @@ object VideoStudioEngine {
     ): Bitmap {
         val clips = project.clips
         if (clips.isEmpty()) {
-            return createSampleVideoFrame("03 Assistant", timelineMs, targetW, targetH)
+            return createWelcome3DFrame(timelineMs, targetW, targetH)
         }
 
         // Locate clip on timeline
@@ -1281,14 +1267,16 @@ object VideoStudioEngine {
                 if (!inputDone) {
                     val inIdx = dec.dequeueInputBuffer(5000L)
                     if (inIdx >= 0) {
-                        val inBuf = dec.getInputBuffer(inIdx)!!
-                        val sz = extractor.readSampleData(inBuf, 0)
-                        if (sz < 0) {
-                            dec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            dec.queueInputBuffer(inIdx, 0, sz, extractor.sampleTime, 0)
-                            extractor.advance()
+                        val inBuf = dec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            val sz = extractor.readSampleData(inBuf, 0)
+                            if (sz < 0) {
+                                dec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                dec.queueInputBuffer(inIdx, 0, sz, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
                         }
                     }
                 }
@@ -1464,21 +1452,23 @@ object VideoStudioEngine {
                 if (!inputDone) {
                     val inIdx = enc.dequeueInputBuffer(5000L)
                     if (inIdx >= 0) {
-                        val inBuf = enc.getInputBuffer(inIdx)!!
-                        inBuf.clear()
-                        if (sampleCursor >= totalSamples) {
-                            enc.queueInputBuffer(inIdx, 0, 0, (sampleCursor * 1_000_000L) / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            val count = minOf(chunkSamples, totalSamples - sampleCursor, inBuf.remaining() / 2)
-                            inBuf.order(ByteOrder.LITTLE_ENDIAN)
-                            for (k in 0 until count) {
-                                val s = (mixBuffer[sampleCursor + k].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                                inBuf.putShort(s)
+                        val inBuf = enc.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            inBuf.clear()
+                            if (sampleCursor >= totalSamples) {
+                                enc.queueInputBuffer(inIdx, 0, 0, (sampleCursor * 1_000_000L) / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val count = minOf(chunkSamples, totalSamples - sampleCursor, inBuf.remaining() / 2)
+                                inBuf.order(ByteOrder.LITTLE_ENDIAN)
+                                for (k in 0 until count) {
+                                    val s = (mixBuffer[sampleCursor + k].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                                    inBuf.putShort(s)
+                                }
+                                val ptsUs = (sampleCursor * 1_000_000L) / sampleRate
+                                enc.queueInputBuffer(inIdx, 0, count * 2, ptsUs, 0)
+                                sampleCursor += count
                             }
-                            val ptsUs = (sampleCursor * 1_000_000L) / sampleRate
-                            enc.queueInputBuffer(inIdx, 0, count * 2, ptsUs, 0)
-                            sampleCursor += count
                         }
                     }
                 }

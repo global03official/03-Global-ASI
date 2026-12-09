@@ -1,0 +1,17 @@
+{
+  "name": "asi03-paytm-gateway-backend",
+  "version": "1.0.0",
+  "description": "03 Global ASI - Paytm Business Payment Gateway Verification & Firestore Auto-Unlock Server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.1",
+    "firebase-admin": "^13.0.1",
+    "paytmchecksum": "^1.5.1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
