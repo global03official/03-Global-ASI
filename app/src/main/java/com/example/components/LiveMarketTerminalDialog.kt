@@ -165,11 +165,12 @@ private suspend fun fetchLiveMarketTickers(): Pair<List<LiveMarketTicker>, Strin
 
 @Composable
 fun LiveMarketTerminalDialog(
-    @Suppress("UNUSED_PARAMETER") viewModel: AsiViewModel,
+    viewModel: AsiViewModel,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
 
     var tickers by remember { mutableStateOf<List<LiveMarketTicker>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
@@ -275,7 +276,18 @@ fun LiveMarketTerminalDialog(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    DailyQuotaCompactStrip(
+                        status = quotaState.vipAiLabs,
+                        tier = quotaState.tier,
+                        onUpgradeClick = {
+                            onDismiss()
+                            viewModel.toggleSubscriptionDialog(true)
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
 
                     LazyColumn(
                         modifier = Modifier.weight(1f),

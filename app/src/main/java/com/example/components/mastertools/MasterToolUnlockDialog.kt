@@ -43,7 +43,9 @@ fun MasterToolUnlockDialog(
     viewModel: AsiViewModel,
     paymentViewModel: PaymentViewModel,
     onUnlockedAndOpenTool: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onTrialGranted: (() -> Unit)? = null,
+    showFreeTrialButton: Boolean = true
 ) {
     val context = LocalContext.current
     val hostActivity = remember(context) { context.findHostActivity() }
@@ -52,8 +54,15 @@ fun MasterToolUnlockDialog(
         storeInstallInfo.channel == StoreDistributionChannel.GOOGLE_PLAY &&
             !paymentViewModel.isVerifiedFounder
     val hasExpiredPaidPlan by paymentViewModel.hasExpiredPaidPlan.collectAsState()
+    val freeTrialRemainingMap by viewModel.freeTrialRemaining.collectAsState()
+    val trialKey = remember(spec) { com.example.data.FreeTrialPolicy.trialKeyForSpec(spec) }
+    val maxTrials = remember(spec) { com.example.data.FreeTrialPolicy.maxTrialsForSpec(spec) }
+    val remainingTrials = freeTrialRemainingMap[trialKey] ?: maxTrials
+    val effectiveNowMs = remember(hasExpiredPaidPlan) {
+        com.example.util.MonotonicTimeGuard.getEffectiveNowMillis(context)
+    }
     val isToolExpired = paymentViewModel.myPaymentProofs.collectAsState().value.any { proof ->
-        proof.isExpiredAfter28Days() && (
+        proof.isExpiredAfter28Days(effectiveNowMs) && (
             (proof.itemTypeEnum == PaymentItemType.PRO_TOOL && proof.itemKey == spec.passItemKey) ||
                 (proof.itemTypeEnum == PaymentItemType.VIP_PLAN &&
                     (proof.itemKey == spec.includedVipTier?.name || proof.itemKey == spec.upgradeVipTier.name))
@@ -203,7 +212,7 @@ fun MasterToolUnlockDialog(
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                     Text(
-                                        text = "28 days (1 month) • Auto re-locks after 28 days",
+                                        text = "28-day validity • Fair daily AI limits active • Auto re-locks",
                                         color = Color(0xFF94A3B8),
                                         fontSize = 10.sp
                                     )
@@ -241,6 +250,58 @@ fun MasterToolUnlockDialog(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    // Free Testing Trial CTA (3-4 max uses per VIP plan / pass before buying)
+                    if (showFreeTrialButton) {
+                        OutlinedButton(
+                            onClick = {
+                                CyberSoundEngine.playTactileChime(context)
+                                val trialResult = viewModel.consumeTrialFor(spec)
+                                Toast.makeText(context, trialResult.message, Toast.LENGTH_LONG).show()
+                                if (trialResult.allowed) {
+                                    viewModel.grantSessionTrial(spec.toolId)
+                                    if (onTrialGranted != null) {
+                                        onTrialGranted()
+                                    } else {
+                                        onUnlockedAndOpenTool()
+                                    }
+                                }
+                            },
+                            enabled = remainingTrials > 0,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 50.dp)
+                                .testTag("free_trial_test_button"),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.2.dp,
+                                if (remainingTrials > 0) CyberCyan else Color(0xFF334155)
+                            ),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (remainingTrials > 0) CyberCyan.copy(alpha = 0.12f) else Color.Transparent,
+                                contentColor = if (remainingTrials > 0) CyberCyan else Color(0xFF64748B)
+                            )
+                        ) {
+                            Icon(
+                                imageVector = if (remainingTrials > 0) Icons.Default.Science else Icons.Default.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (remainingTrials > 0) {
+                                    "FREE TEST • $remainingTrials/$maxTrials LEFT (${spec.tierLabel.uppercase()})"
+                                } else {
+                                    "FREE TESTS USED (0/$maxTrials) • UPGRADE NOW"
+                                },
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 

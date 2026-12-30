@@ -249,6 +249,219 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserAccountProfile": {
+      "title": "UserAccountProfile",
+      "description": "18+ age-verified user account profile (Name, Date of Birth, Google Email, and deterministic 03 Profile ID). Owner-deletable permanently.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this 18+ profile."
+        },
+        "userProfileId": {
+          "type": "string",
+          "description": "Deterministic 03 Profile ID (ASI03-XXXXXXXX)."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google email address."
+        },
+        "fullName": {
+          "type": "string",
+          "description": "User full name (2-80 chars)."
+        },
+        "dateOfBirth": {
+          "type": "string",
+          "description": "Canonical ISO date of birth (YYYY-MM-DD) verified >= 18 years."
+        },
+        "birthYear": {
+          "type": "integer",
+          "description": "4-digit birth year matching >= 18 age policy."
+        },
+        "ageVerified18Plus": {
+          "type": "boolean",
+          "description": "Must be true indicating user passed the 18+ age verification gate."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() at registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on profile edit."
+        }
+      },
+      "required": [
+        "userId",
+        "userProfileId",
+        "email",
+        "fullName",
+        "dateOfBirth",
+        "birthYear",
+        "ageVerified18Plus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsedUtrLock": {
+      "title": "UsedUtrLock",
+      "description": "Global cross-account 12-digit NPCI UTR uniqueness lock preventing payment proof reuse across accounts.",
+      "type": "object",
+      "properties": {
+        "utrNumber": {
+          "type": "string",
+          "description": "12-digit numeric NPCI UTR reference matching document ID."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID that first claimed this UTR."
+        },
+        "proofId": {
+          "type": "string",
+          "description": "Associated payment_proofs document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["utrNumber", "userId", "proofId", "createdAt"]
+    },
+    "AiContentReport": {
+      "title": "AiContentReport",
+      "description": "Google Play AI Content Policy user report for flagging harmful, misleading, or unsafe AI responses.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the signed-in user submitting the report."
+        },
+        "userEmail": {
+          "type": "string",
+          "description": "User email address for follow-up."
+        },
+        "sourceScreen": {
+          "type": "string",
+          "description": "App screen or AI module where the output appeared."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Selected AI safety or policy violation reason."
+        },
+        "contentExcerpt": {
+          "type": "string",
+          "description": "Short excerpt of the flagged AI output."
+        },
+        "details": {
+          "type": "string",
+          "description": "Optional user description of the issue."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "REVIEWED", "RESOLVED"],
+          "description": "Moderation review status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "userEmail", "sourceScreen", "reason", "contentExcerpt", "details", "status", "createdAt"]
+    },
+    "UserDailyQuota": {
+      "title": "UserDailyQuota",
+      "description": "Per-UID monotonic daily AI usage ledger preventing app reinstall or local data clear quota bypass.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this daily quota record."
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Canonical ISO date key (YYYY-MM-DD) enforced monotonically in rules."
+        },
+        "chatAndVoiceUsed": {
+          "type": "integer",
+          "description": "Chat and Voice AI requests consumed on dateKey."
+        },
+        "vipAiLabsUsed": {
+          "type": "integer",
+          "description": "VIP AI studios/labs requests consumed on dateKey."
+        },
+        "agentAndCodeUsed": {
+          "type": "integer",
+          "description": "Autonomous Work Agent and AI coding requests consumed on dateKey."
+        },
+        "imageGenUsed": {
+          "type": "integer",
+          "description": "AI image generation requests consumed on dateKey."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "dateKey",
+        "chatAndVoiceUsed",
+        "vipAiLabsUsed",
+        "agentAndCodeUsed",
+        "imageGenUsed",
+        "updatedAt"
+      ]
+    },
+    "UserVipTrial": {
+      "title": "UserVipTrial",
+      "description": "Per-UID monotonic free VIP test trial ledger (3-4 max uses per plan/pass) preventing app reinstall or local data clear resets.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID owning this VIP trial usage record."
+        },
+        "creatorProUsed": {
+          "type": "integer",
+          "description": "Free test runs consumed for Creator Pro (max 3)."
+        },
+        "agentProUsed": {
+          "type": "integer",
+          "description": "Free test runs consumed for AI Agent Pro (max 3)."
+        },
+        "sovereignVipUsed": {
+          "type": "integer",
+          "description": "Free test runs consumed for Master Sovereign VIP (max 4)."
+        },
+        "videoImageGenUsed": {
+          "type": "integer",
+          "description": "Free test runs consumed for AI Video + Image Pro (max 4)."
+        },
+        "graphicDesignUsed": {
+          "type": "integer",
+          "description": "Free test runs consumed for AI Graphic Design Pro (max 3)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "creatorProUsed",
+        "agentProUsed",
+        "sovereignVipUsed",
+        "videoImageGenUsed",
+        "graphicDesignUsed",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -269,6 +482,36 @@
         "$ref": "#/entities/PaymentProof"
       },
       "description": "User direct UPI transactions and UTR / screenshot payment verification proofs."
+    },
+    "/used_utrs/{utrNumber}": {
+      "schema": {
+        "$ref": "#/entities/UsedUtrLock"
+      },
+      "description": "Global cross-account 12-digit UTR uniqueness lock."
+    },
+    "/ai_content_reports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/AiContentReport"
+      },
+      "description": "User-submitted AI output moderation reports for Play AI Policy compliance."
+    },
+    "/user_profiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccountProfile"
+      },
+      "description": "Strict 18+ user account profiles (Name, Date of Birth, 03 Profile ID) with owner-only read/write and instant permanent delete."
+    },
+    "/user_daily_quotas/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserDailyQuota"
+      },
+      "description": "Per-UID monotonic daily AI quota counters preventing app reinstall or data-clear bypass."
+    },
+    "/user_vip_trials/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserVipTrial"
+      },
+      "description": "Per-UID monotonic 3-4 free VIP test trial counters preventing app reinstall or data-clear reset."
     }
   }
 }

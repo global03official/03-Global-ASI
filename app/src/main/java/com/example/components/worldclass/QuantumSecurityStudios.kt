@@ -222,9 +222,9 @@ fun EncryptedSecretVaultSection() {
     var secretNote by remember { mutableStateOf("") }
     var unlockedText by remember { mutableStateOf<String?>(null) }
 
-    fun deriveAesKey(pin: String, salt: ByteArray): SecretKeySpec {
+    fun deriveAesKey(pin: String, salt: ByteArray, iterations: Int = 120_000): SecretKeySpec {
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val spec = PBEKeySpec(pin.toCharArray(), salt, 10000, 256)
+        val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, 256)
         return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 
@@ -270,13 +270,15 @@ fun EncryptedSecretVaultSection() {
                         val rng = SecureRandom()
                         val salt = ByteArray(16).also { rng.nextBytes(it) }
                         val iv = ByteArray(12).also { rng.nextBytes(it) }
+                        val kdfIterations = 120_000
                         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                        cipher.init(Cipher.ENCRYPT_MODE, deriveAesKey(vaultPin, salt), GCMParameterSpec(128, iv))
+                        cipher.init(Cipher.ENCRYPT_MODE, deriveAesKey(vaultPin, salt, kdfIterations), GCMParameterSpec(128, iv))
                         val encrypted = cipher.doFinal("${secretLabel.trim()}\n$secretNote".toByteArray(Charsets.UTF_8))
                         prefs.edit()
                             .putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
                             .putString("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
                             .putString("cipher", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                            .putInt("kdf_iter", kdfIterations)
                             .apply()
                         secretNote = ""
                         unlockedText = null
@@ -309,8 +311,9 @@ fun EncryptedSecretVaultSection() {
                         val salt = Base64.decode(saltB64, Base64.NO_WRAP)
                         val iv = Base64.decode(ivB64, Base64.NO_WRAP)
                         val enc = Base64.decode(cipherB64, Base64.NO_WRAP)
+                        val savedIterations = prefs.getInt("kdf_iter", 10_000).coerceIn(10_000, 600_000)
                         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                        cipher.init(Cipher.DECRYPT_MODE, deriveAesKey(vaultPin, salt), GCMParameterSpec(128, iv))
+                        cipher.init(Cipher.DECRYPT_MODE, deriveAesKey(vaultPin, salt, savedIterations), GCMParameterSpec(128, iv))
                         unlockedText = String(cipher.doFinal(enc), Charsets.UTF_8)
                         CyberSoundEngine.playTactileChime(context)
                     }.onFailure {

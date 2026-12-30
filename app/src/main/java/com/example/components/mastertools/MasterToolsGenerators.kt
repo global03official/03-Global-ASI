@@ -400,6 +400,12 @@ fun MasterAiMediaGeneratorDialog(
                                         Text("Edit in Studio", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
+
+                                com.example.components.ReportAiContentButton(
+                                    sourceScreen = "AI Image Generator",
+                                    contentExcerpt = "Prompt: $imagePrompt • Style: $imageStyle",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
                     } else if (!isVideoTabUnlocked && onRequestUnlockVideo != null) {
@@ -430,7 +436,7 @@ fun MasterAiMediaGeneratorDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "AI Image Generator is 100% FREE (daily limited). Unlock Creator Pro Pass (₹499) or Sovereign VIP for AI Video Storyboards + 6 AI Images/day.",
+                                    text = "AI Image Generator is FREE (4/day). Try up to 4 Free Tests of AI Video Storyboards, or unlock Creator Pro Pass (₹499) / Sovereign VIP for 8 AI Images/day.",
                                     color = Color(0xFFCBD5E1),
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp
@@ -449,7 +455,7 @@ fun MasterAiMediaGeneratorDialog(
                                 ) {
                                     Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Unlock AI Video Pro (₹499 / VIP)", fontWeight = FontWeight.ExtraBold)
+                                    Text("Try Free Test / Unlock AI Video (₹499)", fontWeight = FontWeight.ExtraBold)
                                 }
                             }
                         }

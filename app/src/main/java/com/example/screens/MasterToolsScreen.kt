@@ -108,23 +108,18 @@ fun MasterToolsScreen(
 
     val currentTier by viewModel.currentSubscriptionTier.collectAsState()
     val unlockedProToolKeys by paymentViewModel.unlockedProToolKeys.collectAsState()
+    val activeTrialToolIds by viewModel.activeTrialToolIds.collectAsState()
     val isFounder = paymentViewModel.isVerifiedFounder
-    var sessionUnlockedToolTimestamps by remember { mutableStateOf(mapOf<String, Long>()) }
     var pendingUnlockSpec by remember { mutableStateOf<MasterToolPricingSpec?>(null) }
     var pendingUnlockedAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-    fun isToolUnlockedNow(toolId: String): Boolean {
-        val sessionTs = sessionUnlockedToolTimestamps[toolId]
-        if (sessionTs != null && (System.currentTimeMillis() - sessionTs) < PaymentProof.VALIDITY_MILLIS) {
-            return true
-        }
-        return MasterToolAccessPolicy.isToolUnlocked(
+    fun isToolUnlockedNow(toolId: String): Boolean =
+        MasterToolAccessPolicy.isToolUnlocked(
             toolId = toolId,
             currentTier = currentTier,
             unlockedProToolKeys = unlockedProToolKeys,
             isVerifiedFounder = isFounder
-        )
-    }
+        ) || (toolId in activeTrialToolIds)
 
     val toolBars = remember {
         listOf(
@@ -208,7 +203,6 @@ fun MasterToolsScreen(
         } else {
             pendingUnlockSpec = spec
             pendingUnlockedAction = {
-                sessionUnlockedToolTimestamps = sessionUnlockedToolTimestamps + (toolId to System.currentTimeMillis())
                 onAllowed()
             }
         }
@@ -493,13 +487,19 @@ fun MasterToolsScreen(
                     showMediaGenDialog = true
                 }
             },
-            onDismiss = { showMediaGenDialog = false }
+            onDismiss = {
+                viewModel.clearSessionTrial(MasterToolAccessPolicy.TOOL_ID_VIDEO_IMAGE_GEN)
+                showMediaGenDialog = false
+            }
         )
     }
     if (showEditorChooserDialog) {
         MasterMediaEditorChooserDialog(
             viewModel = viewModel,
-            onDismiss = { showEditorChooserDialog = false }
+            onDismiss = {
+                viewModel.clearSessionTrial(MasterToolAccessPolicy.TOOL_ID_CINEMATIC_EDITOR)
+                showEditorChooserDialog = false
+            }
         )
     }
     if (showPromptGenDialog) {
@@ -523,13 +523,19 @@ fun MasterToolsScreen(
     if (showGraphicDesignDialog) {
         MasterGraphicDesignStudioDialog(
             viewModel = viewModel,
-            onDismiss = { showGraphicDesignDialog = false }
+            onDismiss = {
+                viewModel.clearSessionTrial(MasterToolAccessPolicy.TOOL_ID_GRAPHIC_DESIGN)
+                showGraphicDesignDialog = false
+            }
         )
     }
     if (showAiCodingDialog) {
         MasterAiCodingStudioDialog(
             viewModel = viewModel,
-            onDismiss = { showAiCodingDialog = false }
+            onDismiss = {
+                viewModel.clearSessionTrial(MasterToolAccessPolicy.TOOL_ID_AI_CODING)
+                showAiCodingDialog = false
+            }
         )
     }
 
@@ -671,13 +677,14 @@ private fun EnergyArrowBadge(
 ) {
     Box(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 24.dp, bottomEnd = 24.dp))
             .background(
                 Brush.horizontalGradient(listOf(Color(0xFF0284C7), Color(0xFF00E5FF).copy(alpha = 0.85f * pulseAlpha + 0.15f)))
             )
             .border(1.5.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp, topEnd = 24.dp, bottomEnd = 24.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -692,12 +699,14 @@ private fun EnergyArrowBadge(
 private fun TopFeaturesTriggerChip(onClick: () -> Unit) {
     Box(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xCC06182B))
             .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.7f), RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-            .testTag("master_tools_25_plus_button")
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("master_tools_25_plus_button"),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = "25 + Top Features & Capabilities",

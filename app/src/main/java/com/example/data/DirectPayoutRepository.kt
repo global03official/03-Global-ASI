@@ -134,8 +134,8 @@ class DirectPayoutRepository(
         if (cleanUpi.length !in 5..100 || !cleanUpi.matches(Regex("^[^@\\s]+@[^@\\s]+$"))) {
             return Result.failure(IllegalArgumentException("Enter a valid UPI ID (e.g. name@okaxis or merchant@ybl)."))
         }
-        if (cleanGatewayUrl.isNotEmpty() && !cleanGatewayUrl.matches(Regex("^https://[^\\s]+$"))) {
-            return Result.failure(IllegalArgumentException("Paytm Server URL must start with https:// (e.g. https://asi03-paytm-gateway-xxxx.a.run.app)."))
+        if (cleanGatewayUrl.isNotEmpty() && !com.example.billing.PaytmGatewayClient.isSafeHttpsUrl(cleanGatewayUrl)) {
+            return Result.failure(IllegalArgumentException("Paytm Server URL must be a valid public https:// URL (e.g. https://asi03-paytm-gateway-xxxx.a.run.app)."))
         }
         if (!cleanMid.matches(Regex("^[A-Za-z0-9_-]{0,40}$"))) {
             return Result.failure(IllegalArgumentException("Enter a valid alphanumeric Paytm Merchant ID (MID)."))
@@ -275,7 +275,20 @@ class DirectPayoutRepository(
             )
         }
 
-        // Prevent duplicate reuse of the same 12-digit UTR by this user
+        // 1. Check global cross-account UTR uniqueness lock first
+        val globalUtrDoc = runCatching {
+            firestore.collection("used_utrs")
+                .document(cleanUtr)
+                .get()
+                .await()
+        }.getOrNull()
+        if (globalUtrDoc != null && globalUtrDoc.exists()) {
+            return Result.failure(
+                IllegalArgumentException("This 12-digit UTR ($cleanUtr) has already been submitted on an order.")
+            )
+        }
+
+        // 2. Also prevent duplicate reuse across this user's prior payment_proofs
         val existingSnap = runCatching {
             firestore.collection(COLLECTION_PAYMENT_PROOFS)
                 .whereEqualTo("userId", user.uid)
@@ -317,11 +330,18 @@ class DirectPayoutRepository(
             "updatedAt" to FieldValue.serverTimestamp()
         )
 
+        val utrLockPayload = hashMapOf<String, Any>(
+            "utrNumber" to cleanUtr,
+            "userId" to user.uid,
+            "proofId" to proofId,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+
         return try {
-            firestore.collection(COLLECTION_PAYMENT_PROOFS)
-                .document(proofId)
-                .set(payload)
-                .await()
+            val batch = firestore.batch()
+            batch.set(firestore.collection(COLLECTION_PAYMENT_PROOFS).document(proofId), payload)
+            batch.set(firestore.collection("used_utrs").document(cleanUtr), utrLockPayload)
+            batch.commit().await()
             Result.success(
                 SubmittedProofResult(
                     proofId = proofId,
@@ -332,7 +352,13 @@ class DirectPayoutRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path, auth)
-            Result.failure(e)
+            Result.failure(
+                if (e.message?.contains("PERMISSION_DENIED", ignoreCase = true) == true) {
+                    IllegalArgumentException("This 12-digit UTR ($cleanUtr) is invalid or has already been used.")
+                } else {
+                    e
+                }
+            )
         }
     }
 

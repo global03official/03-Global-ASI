@@ -387,11 +387,11 @@ fun OptionsHubDialog(
                                                 containerColor = CyberCyan,
                                                 contentColor = Color.Black
                                             ),
-                                            modifier = Modifier.height(34.dp)
+                                            modifier = Modifier.heightIn(min = 48.dp)
                                         ) {
                                             Text(
                                                 text = "LAUNCH TOOL →",
-                                                fontSize = 11.sp,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }

@@ -89,9 +89,78 @@ class VoiceAssistant(private val application: Application) : TextToSpeech.OnInit
         if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
             engine.setLanguage(HumanVoiceLanguageMapper.localeFor("English"))
         }
-        // Natural conversational cadence for fallback TTS
-        engine.setPitch(0.98f)
-        engine.setSpeechRate(0.96f)
+        // Brisk, natural conversational cadence for fallback TTS
+        engine.setPitch(1.0f)
+        engine.setSpeechRate(1.03f)
+    }
+
+    /**
+     * Streams raw 24kHz 16-bit mono PCM audio chunks immediately into AudioTrack as they arrive,
+     * eliminating full-clip download buffering latency. Returns true if any audio played.
+     */
+    suspend fun playHumanPcmStream(chunkFlow: kotlinx.coroutines.flow.Flow<ByteArray>): Boolean {
+        if (isMutedState) return false
+        stop()
+
+        return withContext(Dispatchers.IO) {
+            var track: AudioTrack? = null
+            var playedAnyChunk = false
+            try {
+                chunkFlow.collect { chunk ->
+                    if (chunk.isEmpty() || !isActive || isMutedState) return@collect
+                    if (track == null) {
+                        val minBuf = AudioTrack.getMinBufferSize(
+                            GEMINI_TTS_SAMPLE_RATE,
+                            AudioFormat.CHANNEL_OUT_MONO,
+                            AudioFormat.ENCODING_PCM_16BIT
+                        ).coerceAtLeast(8192)
+
+                        val audioAttributes = AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+
+                        val audioFormat = AudioFormat.Builder()
+                            .setSampleRate(GEMINI_TTS_SAMPLE_RATE)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+
+                        track = AudioTrack.Builder()
+                            .setAudioAttributes(audioAttributes)
+                            .setAudioFormat(audioFormat)
+                            .setBufferSizeInBytes(minBuf)
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .build()
+
+                        activeAudioTrack = track
+                        _isSpeaking.value = true
+                        track?.play()
+                    }
+                    var offset = 0
+                    val step = 4096
+                    while (offset < chunk.size && isActive && !isMutedState) {
+                        val toWrite = minOf(step, chunk.size - offset)
+                        val written = track?.write(chunk, offset, toWrite) ?: -1
+                        if (written <= 0) break
+                        playedAnyChunk = true
+                        offset += written
+                    }
+                }
+                track?.let { runCatching { it.stop() } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Streaming Gemini human PCM audio ended early", e)
+            } finally {
+                _isSpeaking.value = false
+                runCatching { track?.release() }
+                if (activeAudioTrack === track) {
+                    activeAudioTrack = null
+                }
+            }
+            playedAnyChunk
+        }
     }
 
     /**

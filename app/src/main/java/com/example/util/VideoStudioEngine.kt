@@ -26,35 +26,174 @@ import kotlin.math.*
 
 object VideoStudioEngine {
 
-    // Small cache of MediaMetadataRetriever instances keyed by URI string
-    private var cachedUriString: String? = null
-    private var cachedRetriever: MediaMetadataRetriever? = null
-    private val frameCache = object : LruCache<String, Bitmap>(28) {}
-
-    @Synchronized
-    private fun getRetriever(context: Context, uri: Uri): MediaMetadataRetriever? {
-        val key = uri.toString()
-        if (cachedUriString == key && cachedRetriever != null) {
-            return cachedRetriever
+    // Thread-safe LRU cache of MediaMetadataRetriever instances keyed by URI string
+    private val retrieverLock = Any()
+    private val retrieverCache = object : LinkedHashMap<String, MediaMetadataRetriever>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, MediaMetadataRetriever>?): Boolean {
+            if (size > 3) {
+                eldest?.value?.let { mmr -> runCatching { mmr.release() } }
+                return true
+            }
+            return false
         }
-        try {
-            cachedRetriever?.release()
-        } catch (_: Exception) {}
-        cachedRetriever = null
-        cachedUriString = null
+    }
+    private val frameCache = object : LruCache<String, Bitmap>(32) {}
+    private val lastClipFrameCache = object : LruCache<String, Bitmap>(16) {}
 
-        return try {
-            val mmr = MediaMetadataRetriever()
+    private fun openMediaMetadataRetriever(
+        context: Context,
+        mmr: MediaMetadataRetriever,
+        uri: Uri
+    ): Boolean {
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            val fileOk = runCatching {
+                mmr.setDataSource(uri.path)
+                true
+            }.getOrDefault(false)
+            if (fileOk) return true
+        }
+        return runCatching {
             mmr.setDataSource(context, uri)
-            cachedRetriever = mmr
-            cachedUriString = key
+            true
+        }.getOrElse {
+            runCatching {
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                    mmr.setDataSource(pfd.fileDescriptor)
+                } ?: throw IllegalStateException("Null ParcelFileDescriptor")
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun openRetrieverLocked(context: Context, uri: Uri): MediaMetadataRetriever? {
+        val key = uri.toString()
+        retrieverCache[key]?.let { return it }
+
+        val mmr = MediaMetadataRetriever()
+        return if (openMediaMetadataRetriever(context, mmr, uri)) {
+            retrieverCache[key] = mmr
             mmr
-        } catch (_: Exception) {
+        } else {
+            runCatching { mmr.release() }
             null
         }
     }
 
+    private fun decodeVideoFrameLocked(
+        context: Context,
+        uri: Uri,
+        timeUs: Long,
+        exactVideoFrames: Boolean
+    ): Bitmap? = synchronized(retrieverLock) {
+        val key = uri.toString()
+        var mmr = openRetrieverLocked(context, uri) ?: return@synchronized null
+
+        fun queryFrame(retriever: MediaMetadataRetriever): Bitmap? {
+            val safeUs = timeUs.coerceAtLeast(0L)
+            return if (exactVideoFrames) {
+                runCatching { retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_CLOSEST) }.getOrNull()
+                    ?: runCatching { retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) }.getOrNull()
+                    ?: runCatching { retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC) }.getOrNull()
+                    ?: runCatching { retriever.getFrameAtTime(-1L) }.getOrNull()
+            } else {
+                runCatching { retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) }.getOrNull()
+                    ?: runCatching { retriever.getFrameAtTime(safeUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC) }.getOrNull()
+                    ?: runCatching { retriever.getFrameAtTime(-1L) }.getOrNull()
+            }
+        }
+
+        val firstTry = queryFrame(mmr)
+        if (firstTry != null) return@synchronized firstTry
+
+        // Re-open retriever once in case native decoder state was invalidated
+        retrieverCache.remove(key)?.let { stale -> runCatching { stale.release() } }
+        mmr = openRetrieverLocked(context, uri) ?: return@synchronized null
+        return@synchronized queryFrame(mmr)
+    }
+
+    private fun copyUriToLocalCacheFile(context: Context, uri: Uri): File? {
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            val existing = File(uri.path!!)
+            if (existing.exists() && existing.length() > 0L) return existing
+        }
+        val cacheDir = File(context.cacheDir, "video_studio_clips").apply { mkdirs() }
+        // Evict stale cached clips to keep app cache lean
+        runCatching {
+            val existingFiles = cacheDir.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
+            if (existingFiles.size > 16) {
+                existingFiles.take(existingFiles.size - 12).forEach { it.delete() }
+            }
+        }
+        val outFile = File(cacheDir, "clip_${UUID.randomUUID()}.mp4")
+        val maxCopyBytes = 300L * 1024L * 1024L
+        return try {
+            val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+                var total = 0L
+                val buf = ByteArray(64 * 1024)
+                FileOutputStream(outFile).use { output ->
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        total += read
+                        if (total > maxCopyBytes) {
+                            return@use false
+                        }
+                        output.write(buf, 0, read)
+                    }
+                }
+                total > 0L
+            } ?: false
+            if (copied) outFile else {
+                outFile.delete()
+                null
+            }
+        } catch (_: Exception) {
+            outFile.delete()
+            null
+        }
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String {
+        val queried = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        }.getOrNull()
+        val raw = queried ?: uri.lastPathSegment?.substringAfterLast('/')
+        return raw?.takeIf { it.isNotBlank() }?.take(18) ?: "Gallery Video"
+    }
+
     fun buildDefaultSampleClips(): List<VideoClipItem> = emptyList()
+
+    fun buildDemoClip(sampleType: String = "Welcome3D", durationMs: Long = 10_000L): VideoClipItem {
+        val safeDur = durationMs.coerceIn(3000L, 60_000L)
+        val thumbs = (0 until 4).map { i ->
+            createSampleVideoFrame(sampleType, (safeDur * i) / 4L, 120, 160)
+        }
+        val title = when (sampleType) {
+            "Hypersonic" -> "Hypersonic 3D Clip"
+            "Cyberpunk" -> "Cyberpunk 3D Clip"
+            else -> "03 Hologram Demo"
+        }
+        return VideoClipItem(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            sampleType = sampleType,
+            rawDurationMs = safeDur,
+            trimStartMs = 0L,
+            trimEndMs = safeDur,
+            thumbnails = thumbs
+        )
+    }
 
     fun createSampleVideoFrame(
         sampleType: String,
@@ -281,33 +420,88 @@ object VideoStudioEngine {
     }
 
     suspend fun loadClipFromVideoUri(context: Context, uri: Uri): VideoClipItem? = withContext(Dispatchers.IO) {
+        val displayName = resolveDisplayName(context, uri)
+        val cachedFile = copyUriToLocalCacheFile(context, uri)
+        val effectiveUri = cachedFile?.let { Uri.fromFile(it) } ?: uri
+
+        val mmr = MediaMetadataRetriever()
         try {
-            val mmr = MediaMetadataRetriever()
-            mmr.setDataSource(context, uri)
+            if (!openMediaMetadataRetriever(context, mmr, effectiveUri)) return@withContext null
+
             val durStr = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-            val durationMs = (durStr?.toLongOrNull() ?: 10000L).coerceAtLeast(1000L)
+            var durationMs = durStr?.toLongOrNull() ?: 0L
+            if (durationMs <= 0L) {
+                val ext = MediaExtractor()
+                try {
+                    val extOk = if (effectiveUri.scheme == "file" && !effectiveUri.path.isNullOrBlank()) {
+                        runCatching { ext.setDataSource(effectiveUri.path!!); true }.getOrDefault(false)
+                    } else false
+                    if (!extOk) {
+                        runCatching { ext.setDataSource(context, effectiveUri, null) }.onFailure {
+                            context.contentResolver.openFileDescriptor(effectiveUri, "r")?.use { pfd ->
+                                ext.setDataSource(pfd.fileDescriptor)
+                            }
+                        }
+                    }
+                    for (i in 0 until ext.trackCount) {
+                        val fmt = ext.getTrackFormat(i)
+                        if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                            val us = fmt.getLong(MediaFormat.KEY_DURATION)
+                            if (us > 0L) {
+                                durationMs = (us / 1000L)
+                                break
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    runCatching { ext.release() }
+                }
+            }
+            val safeDurationMs = durationMs.coerceAtLeast(1000L)
+
             val thumbs = mutableListOf<Bitmap>()
             val count = 6
             for (i in 0 until count) {
-                val us = ((durationMs * 1000L) * i / count).coerceAtLeast(0L)
-                val rawFrame = mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                val us = ((safeDurationMs - 40L).coerceAtLeast(0L) * 1000L * i / count).coerceAtLeast(0L)
+                val rawFrame = runCatching {
+                    mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                }.getOrNull() ?: runCatching {
+                    mmr.getFrameAtTime(us, MediaMetadataRetriever.OPTION_CLOSEST)
+                }.getOrNull()
                 if (rawFrame != null) {
                     thumbs.add(Bitmap.createScaledBitmap(rawFrame, 120, 160, true))
                 }
             }
-            mmr.release()
-            val name = uri.lastPathSegment?.substringAfterLast('/')?.take(18) ?: "Gallery Video"
+            if (thumbs.isEmpty()) {
+                val fallbackFrame = runCatching { mmr.getFrameAtTime(-1L) }.getOrNull()
+                if (fallbackFrame != null) {
+                    val tb = Bitmap.createScaledBitmap(fallbackFrame, 120, 160, true)
+                    repeat(4) { thumbs.add(tb) }
+                }
+            }
+            val finalThumbs = if (thumbs.isNotEmpty()) {
+                thumbs
+            } else {
+                listOf(
+                    Bitmap.createBitmap(120, 160, Bitmap.Config.ARGB_8888).apply {
+                        eraseColor(0xFF1E293B.toInt())
+                    }
+                )
+            }
             VideoClipItem(
                 id = UUID.randomUUID().toString(),
-                title = name,
-                uri = uri,
-                rawDurationMs = durationMs,
+                title = displayName,
+                uri = effectiveUri,
+                rawDurationMs = safeDurationMs,
                 trimStartMs = 0L,
-                trimEndMs = durationMs,
-                thumbnails = thumbs.ifEmpty { listOf(createWelcome3DFrame(0L, 120, 160)) }
+                trimEndMs = safeDurationMs,
+                thumbnails = finalThumbs
             )
         } catch (_: Exception) {
             null
+        } finally {
+            runCatching { mmr.release() }
         }
     }
 
@@ -352,51 +546,60 @@ object VideoStudioEngine {
         timelineMs: Long,
         targetW: Int = 540,
         targetH: Int = 780,
-        bypassFiltersAndAdjust: Boolean = false
+        bypassFiltersAndAdjust: Boolean = false,
+        exactVideoFrames: Boolean = false
     ): Bitmap {
         val clips = project.clips
+        var baseFrame: Bitmap
         if (clips.isEmpty()) {
-            return createWelcome3DFrame(timelineMs, targetW, targetH)
-        }
-
-        // Locate clip on timeline
-        var acc = 0L
-        var activeIdx = clips.lastIndex
-        var localTimelineMs = 0L
-        for (i in clips.indices) {
-            val d = clips[i].effectiveDurationMs
-            if (timelineMs < acc + d || i == clips.lastIndex) {
-                activeIdx = i
-                localTimelineMs = (timelineMs - acc).coerceIn(0L, d)
-                break
+            baseFrame = createWelcome3DFrame(timelineMs, targetW, targetH)
+        } else {
+            // Locate clip on timeline
+            var acc = 0L
+            var activeIdx = clips.lastIndex
+            var localTimelineMs = 0L
+            for (i in clips.indices) {
+                val d = clips[i].effectiveDurationMs
+                if (timelineMs < acc + d || i == clips.lastIndex) {
+                    activeIdx = i
+                    localTimelineMs = (timelineMs - acc).coerceIn(0L, d)
+                    break
+                }
+                acc += d
             }
-            acc += d
-        }
 
-        val clip = clips[activeIdx]
-        var baseFrame = extractClipFrame(context, clip, localTimelineMs, targetW, targetH)
+            val clip = clips[activeIdx]
+            baseFrame = extractClipFrame(context, clip, localTimelineMs, targetW, targetH, exactVideoFrames)
 
-        // Check transition blend at start of clip (>0)
-        if (activeIdx > 0 && localTimelineMs < 550L) {
-            val prevClip = clips[activeIdx - 1]
-            val trans = prevClip.transitionAfter
-            if (trans != "None") {
-                val progress = (localTimelineMs / 550f).coerceIn(0f, 1f)
-                val prevEndFrame = extractClipFrame(context, prevClip, prevClip.effectiveDurationMs, baseFrame.width, baseFrame.height)
-                baseFrame = applyTransitionBlend(prevEndFrame, baseFrame, trans, progress)
+            // Check transition blend at start of clip (>0)
+            if (activeIdx > 0 && localTimelineMs < 550L) {
+                val prevClip = clips[activeIdx - 1]
+                val trans = prevClip.transitionAfter
+                if (trans != "None") {
+                    val progress = (localTimelineMs / 550f).coerceIn(0f, 1f)
+                    val prevEndFrame = extractClipFrame(
+                        context,
+                        prevClip,
+                        prevClip.effectiveDurationMs,
+                        baseFrame.width,
+                        baseFrame.height,
+                        exactVideoFrames
+                    )
+                    baseFrame = applyTransitionBlend(prevEndFrame, baseFrame, trans, progress)
+                }
             }
-        }
 
-        // Per-clip transform: Rotate / Flip / Crop
-        if (clip.rotationDeg != 0 || clip.flipH || clip.flipV || clip.cropRatio != "Original") {
-            baseFrame = PhotoEnhancerEngine.applyCropAndTransform(
-                baseFrame,
-                clip.cropRatio,
-                clip.rotationDeg,
-                clip.flipH,
-                clip.flipV,
-                0f
-            )
+            // Per-clip transform: Rotate / Flip / Crop
+            if (clip.rotationDeg != 0 || clip.flipH || clip.flipV || clip.cropRatio != "Original") {
+                baseFrame = PhotoEnhancerEngine.applyCropAndTransform(
+                    baseFrame,
+                    clip.cropRatio,
+                    clip.rotationDeg,
+                    clip.flipH,
+                    clip.flipV,
+                    0f
+                )
+            }
         }
 
         if (!bypassFiltersAndAdjust) {
@@ -473,7 +676,8 @@ object VideoStudioEngine {
         clip: VideoClipItem,
         localTimelineMs: Long,
         targetW: Int,
-        targetH: Int
+        targetH: Int,
+        exactVideoFrames: Boolean = false
     ): Bitmap {
         val rawSpan = (clip.trimEndMs - clip.trimStartMs).coerceAtLeast(100L)
         val scaledOffset = (localTimelineMs * clip.speed).toLong().coerceIn(0L, rawSpan)
@@ -483,32 +687,61 @@ object VideoStudioEngine {
             (clip.trimStartMs + scaledOffset).coerceIn(clip.trimStartMs, clip.trimEndMs)
         }
 
-        if (clip.isPhotoClip && clip.photoBitmap != null) {
-            // Subtle Ken Burns gentle zoom over 5s photo clip
-            val frac = (localTimelineMs / clip.effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
-            val zoom = 1f + frac * 0.08f
-            val src = clip.photoBitmap
-            val cropW = (src.width / zoom).toInt().coerceAtLeast(16)
-            val cropH = (src.height / zoom).toInt().coerceAtLeast(16)
-            val sx = ((src.width - cropW) / 2).coerceAtLeast(0)
-            val sy = ((src.height - cropH) / 2).coerceAtLeast(0)
-            val cropped = Bitmap.createBitmap(src, sx, sy, cropW, cropH)
-            return Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+        if (clip.isPhotoClip) {
+            val src = clip.photoBitmap ?: clip.thumbnails.firstOrNull()
+            if (src != null) {
+                // Subtle Ken Burns gentle zoom over photo clip
+                val frac = (localTimelineMs / clip.effectiveDurationMs.toFloat()).coerceIn(0f, 1f)
+                val zoom = 1f + frac * 0.08f
+                val cropW = (src.width / zoom).toInt().coerceAtLeast(16)
+                val cropH = (src.height / zoom).toInt().coerceAtLeast(16)
+                val sx = ((src.width - cropW) / 2).coerceAtLeast(0)
+                val sy = ((src.height - cropH) / 2).coerceAtLeast(0)
+                val cropped = Bitmap.createBitmap(src, sx, sy, cropW, cropH)
+                return Bitmap.createScaledBitmap(cropped, targetW, targetH, true)
+            }
+            return Bitmap.createBitmap(targetW.coerceAtLeast(16), targetH.coerceAtLeast(16), Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.BLACK)
+            }
         }
 
         if (clip.uri != null) {
-            val bucketMs = (mediaMs / 100L) * 100L
-            val cacheKey = "${clip.id}_${bucketMs}_${targetW}x$targetH"
-            frameCache.get(cacheKey)?.let { return it }
-            val mmr = getRetriever(context, clip.uri)
-            val extracted = mmr?.getFrameAtTime(mediaMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val stepMs = if (exactVideoFrames) 40L else 100L
+            val maxSeekMs = (clip.rawDurationMs - 40L).coerceAtLeast(0L)
+            val safeMediaMs = mediaMs.coerceIn(0L, maxSeekMs)
+            val bucketMs = (safeMediaMs / stepMs) * stepMs
+            val cacheKey = "${clip.id}_${bucketMs}_${targetW}x${targetH}_${if (exactVideoFrames) 1 else 0}"
+            frameCache.get(cacheKey)?.let { cached ->
+                lastClipFrameCache.put(clip.id, cached)
+                return cached
+            }
+            val extracted = decodeVideoFrameLocked(context, clip.uri, safeMediaMs * 1000L, exactVideoFrames)
             if (extracted != null) {
                 val scale = minOf(targetW.toFloat() / maxOf(extracted.width, 1), targetH.toFloat() / maxOf(extracted.height, 1), 1.5f)
                 val outW = maxOf(16, (extracted.width * scale).toInt())
                 val outH = maxOf(16, (extracted.height * scale).toInt())
                 val scaled = Bitmap.createScaledBitmap(extracted, outW, outH, true)
                 frameCache.put(cacheKey, scaled)
+                lastClipFrameCache.put(clip.id, scaled)
                 return scaled
+            }
+
+            // Real video clip fallback: never render synthetic "WELCOME TO 03" graphic
+            lastClipFrameCache.get(clip.id)?.let { prevGood ->
+                val sc = minOf(targetW.toFloat() / maxOf(prevGood.width, 1), targetH.toFloat() / maxOf(prevGood.height, 1), 1.5f)
+                return Bitmap.createScaledBitmap(prevGood, maxOf(16, (prevGood.width * sc).toInt()), maxOf(16, (prevGood.height * sc).toInt()), true)
+            }
+            if (clip.thumbnails.isNotEmpty()) {
+                val frac = (localTimelineMs.toFloat() / clip.effectiveDurationMs.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val thumbIdx = ((clip.thumbnails.size - 1) * frac).roundToInt().coerceIn(0, clip.thumbnails.lastIndex)
+                val tb = clip.thumbnails[thumbIdx]
+                val sc = minOf(targetW.toFloat() / maxOf(tb.width, 1), targetH.toFloat() / maxOf(tb.height, 1))
+                val outW = maxOf(16, (tb.width * sc).toInt())
+                val outH = maxOf(16, (tb.height * sc).toInt())
+                return Bitmap.createScaledBitmap(tb, outW, outH, true)
+            }
+            return Bitmap.createBitmap(targetW.coerceAtLeast(16), targetH.coerceAtLeast(16), Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.BLACK)
             }
         }
 
@@ -864,13 +1097,12 @@ object VideoStudioEngine {
             return@withContext s to e
         }
 
-        val mmr = getRetriever(context, clip.uri)
         val samples = 10
         val scores = FloatArray(samples)
         var prevLuma = -1f
         for (i in 0 until samples) {
             val tMs = (rawDur * i) / samples
-            val f = mmr?.getFrameAtTime(tMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val f = decodeVideoFrameLocked(context, clip.uri, tMs * 1000L, exactVideoFrames = false)
             if (f != null) {
                 val tiny = Bitmap.createScaledBitmap(f, 32, 32, false)
                 val pix = IntArray(32 * 32)
@@ -1104,8 +1336,17 @@ object VideoStudioEngine {
         fps: Int = 24,
         onProgress: (Float) -> Unit
     ): String? = withContext(Dispatchers.Default) {
-        val alignedW = ((width / 16) * 16).coerceAtLeast(320)
-        val alignedH = ((height / 16) * 16).coerceAtLeast(320)
+        val reqW = ((width / 16) * 16).coerceAtLeast(320)
+        val reqH = ((height / 16) * 16).coerceAtLeast(320)
+
+        fun align16(v: Int): Int = ((v / 16) * 16).coerceAtLeast(320)
+        val scale720 = minOf(720f / reqW, 1280f / reqH, 1f)
+        val scale480 = minOf(480f / reqW, 848f / reqH, 1f)
+        val attemptConfigs = listOf(
+            Triple(reqW, reqH, 3_500_000),
+            Triple(align16((reqW * scale720).toInt()), align16((reqH * scale720).toInt()), 2_000_000),
+            Triple(align16((reqW * scale480).toInt()), align16((reqH * scale480).toInt()), 1_200_000)
+        ).distinctBy { it.first to it.second }
 
         val tempVideoFile = File(context.cacheDir, "03_video_only_${System.currentTimeMillis()}.mp4")
         val finalMuxFile = File(context.cacheDir, "03_video_export_${System.currentTimeMillis()}.mp4")
@@ -1115,19 +1356,40 @@ object VideoStudioEngine {
         var muxerStarted = false
 
         try {
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, alignedW, alignedH).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 3_500_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            var activeEncoder: MediaCodec? = null
+            var activeSurface: android.view.Surface? = null
+            var alignedW = reqW
+            var alignedH = reqH
+
+            for ((candW, candH, candBitrate) in attemptConfigs) {
+                var candidate: MediaCodec? = null
+                try {
+                    val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, candW, candH).apply {
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                        setInteger(MediaFormat.KEY_BIT_RATE, candBitrate)
+                        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                    }
+                    candidate = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                    candidate.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    activeSurface = candidate.createInputSurface()
+                    candidate.start()
+                    activeEncoder = candidate
+                    alignedW = candW
+                    alignedH = candH
+                    break
+                } catch (_: Exception) {
+                    runCatching { candidate?.release() }
+                    runCatching { activeSurface?.release() }
+                    activeSurface = null
+                    activeEncoder = null
+                }
             }
 
-            val activeEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            encoder = activeEncoder
-            activeEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            val activeSurface = activeEncoder.createInputSurface()
-            inputSurface = activeSurface
-            activeEncoder.start()
+            val enc = activeEncoder ?: return@withContext null
+            val surf = activeSurface ?: return@withContext null
+            encoder = enc
+            inputSurface = surf
 
             val activeMuxer = MediaMuxer(tempVideoFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             muxer = activeMuxer
@@ -1139,35 +1401,46 @@ object VideoStudioEngine {
 
             fun drainEncoder(endOfStream: Boolean) {
                 if (endOfStream) {
-                    activeEncoder.signalEndOfInputStream()
+                    runCatching { enc.signalEndOfInputStream() }
                 }
+                var eosRetries = 0
                 while (true) {
-                    val outIdx = activeEncoder.dequeueOutputBuffer(bufferInfo, 10_000L)
+                    val outIdx = enc.dequeueOutputBuffer(bufferInfo, 10_000L)
                     if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
                         if (!endOfStream) break
+                        eosRetries++
+                        if (eosRetries >= 250) break
                     } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         if (!muxerStarted) {
-                            trackIndex = activeMuxer.addTrack(activeEncoder.outputFormat)
+                            trackIndex = activeMuxer.addTrack(enc.outputFormat)
                             activeMuxer.start()
                             muxerStarted = true
                         }
                     } else if (outIdx >= 0) {
-                        val encodedData: ByteBuffer? = activeEncoder.getOutputBuffer(outIdx)
+                        val encodedData: ByteBuffer? = enc.getOutputBuffer(outIdx)
                         if (encodedData != null && bufferInfo.size > 0 && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && muxerStarted) {
                             encodedData.position(bufferInfo.offset)
                             encodedData.limit(bufferInfo.offset + bufferInfo.size)
                             activeMuxer.writeSampleData(trackIndex, encodedData, bufferInfo)
                         }
-                        activeEncoder.releaseOutputBuffer(outIdx, false)
+                        enc.releaseOutputBuffer(outIdx, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                     }
                 }
             }
 
             for (frameIdx in 0 until totalFrames) {
+                if (!isActive) return@withContext null
                 val timeMs = (frameIdx * 1000L) / fps
-                val frameBmp = renderFrameAtTimelineMs(context, project, timeMs, alignedW, alignedH)
-                val canvas = activeSurface.lockCanvas(null)
+                val frameBmp = renderFrameAtTimelineMs(
+                    context = context,
+                    project = project,
+                    timelineMs = timeMs,
+                    targetW = alignedW,
+                    targetH = alignedH,
+                    exactVideoFrames = true
+                )
+                val canvas = surf.lockCanvas(null)
                 canvas.drawColor(Color.BLACK)
                 val scale = minOf(alignedW.toFloat() / maxOf(frameBmp.width, 1), alignedH.toFloat() / maxOf(frameBmp.height, 1))
                 val dw = frameBmp.width * scale
@@ -1175,15 +1448,15 @@ object VideoStudioEngine {
                 val left = (alignedW - dw) / 2f
                 val top = (alignedH - dh) / 2f
                 canvas.drawBitmap(frameBmp, null, RectF(left, top, left + dw, top + dh), Paint(Paint.FILTER_BITMAP_FLAG))
-                activeSurface.unlockCanvasAndPost(canvas)
+                surf.unlockCanvasAndPost(canvas)
                 drainEncoder(false)
                 onProgress(((frameIdx + 1).toFloat() / totalFrames * 0.90f).coerceIn(0f, 0.90f))
             }
             drainEncoder(true)
 
-            try { activeEncoder.stop(); activeEncoder.release() } catch (_: Exception) {}
+            try { enc.stop(); enc.release() } catch (_: Exception) {}
             encoder = null
-            try { activeSurface.release() } catch (_: Exception) {}
+            try { surf.release() } catch (_: Exception) {}
             inputSurface = null
             if (muxerStarted) activeMuxer.stop()
             activeMuxer.release()
@@ -1225,7 +1498,22 @@ object VideoStudioEngine {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         return try {
-            extractor.setDataSource(context, uri, null)
+            val extOk = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                runCatching { extractor.setDataSource(uri.path!!); true }.getOrDefault(false)
+            } else {
+                false
+            } || runCatching {
+                extractor.setDataSource(context, uri, null)
+                true
+            }.getOrElse {
+                runCatching {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                        extractor.setDataSource(pfd.fileDescriptor)
+                    } ?: throw IllegalStateException("Null ParcelFileDescriptor")
+                    true
+                }.getOrDefault(false)
+            }
+            if (!extOk) return null
             var audioTrackIdx = -1
             var format: MediaFormat? = null
             for (i in 0 until extractor.trackCount) {
@@ -1262,8 +1550,9 @@ object VideoStudioEngine {
             var inputDone = false
             var outputDone = false
             var curChannels = srcChannels
+            var idleCycles = 0
 
-            while (!outputDone && collected.size < targetCount) {
+            while (!outputDone && collected.size < targetCount && idleCycles < 500) {
                 if (!inputDone) {
                     val inIdx = dec.dequeueInputBuffer(5000L)
                     if (inIdx >= 0) {
@@ -1281,12 +1570,16 @@ object VideoStudioEngine {
                     }
                 }
                 val outIdx = dec.dequeueOutputBuffer(bufInfo, 5000L)
-                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (inputDone) idleCycles++
+                } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    idleCycles = 0
                     val of = dec.outputFormat
                     if (of.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                         curChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
                     }
                 } else if (outIdx >= 0) {
+                    idleCycles = 0
                     val outBuf = dec.getOutputBuffer(outIdx)
                     if (outBuf != null && bufInfo.size > 0) {
                         outBuf.position(bufInfo.offset)
@@ -1447,8 +1740,9 @@ object VideoStudioEngine {
             var inputDone = false
             var outputDone = false
             val chunkSamples = 1024
+            var audioIdleCycles = 0
 
-            while (!outputDone) {
+            while (!outputDone && audioIdleCycles < 400) {
                 if (!inputDone) {
                     val inIdx = enc.dequeueInputBuffer(5000L)
                     if (inIdx >= 0) {
@@ -1473,9 +1767,13 @@ object VideoStudioEngine {
                     }
                 }
                 val outIdx = enc.dequeueOutputBuffer(info, 5000L)
-                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    if (inputDone) audioIdleCycles++
+                } else if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    audioIdleCycles = 0
                     outputAudioFormat = enc.outputFormat
                 } else if (outIdx >= 0) {
+                    audioIdleCycles = 0
                     val outBuf = enc.getOutputBuffer(outIdx)
                     if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         val copy = ByteArray(info.size)

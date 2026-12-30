@@ -27,7 +27,15 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.auth.GoogleAuthHelper
 import com.example.auth.authStateFlow
+import com.example.components.AdultAccountRegistrationDialog
+import com.example.components.DpdpConsentDialog
+import com.example.components.DpdpConsentStorage
+import com.example.components.LegalPolicyTab
 import com.example.components.OfficialPrivacyPolicyDialog
+import com.example.components.PermanentDeleteAccountDialog
+import com.example.data.AccountProfileState
+import com.example.data.AgeVerificationPolicy
+import com.example.data.DeleteAccountOutcome
 import com.example.data.SponsoredAdRepository
 import com.example.data.UserProfileIdGenerator
 import com.example.ui.theme.*
@@ -51,6 +59,9 @@ fun SettingsScreen(
     val auth = remember { GoogleAuthHelper.getFirebaseAuthOrNull(context) }
     val authFlow = remember(auth) { auth?.authStateFlow() ?: kotlinx.coroutines.flow.flowOf(null) }
     val currentUser by authFlow.collectAsState(initial = auth?.currentUser)
+    val accountProfileState by paymentViewModel.accountProfileState.collectAsState()
+    val registeredProfile = (accountProfileState as? AccountProfileState.Registered)?.profile
+    val accountBusy by paymentViewModel.isBusy.collectAsState()
     val currentTier by viewModel.currentSubscriptionTier.collectAsState()
     val billingState by viewModel.billingState.collectAsState()
     val ownerPayoutConfig by paymentViewModel.ownerPayoutConfig.collectAsState()
@@ -64,17 +75,163 @@ fun SettingsScreen(
     val apkSigningInfo = remember(context) { GoogleAuthHelper.getApkSigningInfo(context) }
     val signingSha1 = apkSigningInfo?.sha1 ?: remember(context) { StoreInstallerDetector.getSigningSha1Hex(context) }
     val vaultAuthenticator = rememberSensitiveVaultAuthenticator()
-    var hybridCloud by remember { mutableStateOf(true) }
-    var recursiveOpt by remember { mutableStateOf(true) }
+    val hybridCloud by viewModel.isHybridCloudEnabled.collectAsState()
+    val recursiveOpt by viewModel.isRecursiveOptEnabled.collectAsState()
     var showDevOptions by remember { mutableStateOf(false) }
     var showPrivacyPolicyDialog by remember { mutableStateOf(false) }
+    var activeLegalTab by remember { mutableStateOf(LegalPolicyTab.PRIVACY) }
+    var showDpdpConsentDialog by remember { mutableStateOf(false) }
     var showIndusGuide by remember { mutableStateOf(false) }
     var isSigningIn by remember { mutableStateOf(false) }
     var signInErrorDetail by remember { mutableStateOf<String?>(null) }
     var showShaDiagnostic by remember { mutableStateOf(false) }
+    var showEditAdultProfileDialog by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteNeedsRecentLogin by remember { mutableStateOf(false) }
+    var deleteErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    if (showDpdpConsentDialog) {
+        DpdpConsentDialog(
+            onOpenPrivacyPolicy = {
+                activeLegalTab = LegalPolicyTab.PRIVACY
+                showPrivacyPolicyDialog = true
+            },
+            onOpenTermsAndGrievance = {
+                activeLegalTab = LegalPolicyTab.GRIEVANCE
+                showPrivacyPolicyDialog = true
+            },
+            onAcceptAndContinue = {
+                DpdpConsentStorage.recordConsentAccepted(context)
+                showDpdpConsentDialog = false
+                Toast.makeText(context, "DPDP data consent confirmed.", Toast.LENGTH_SHORT).show()
+            },
+            onWithdrawOrClose = {
+                DpdpConsentStorage.resetConsent(context)
+                showDpdpConsentDialog = false
+                Toast.makeText(
+                    context,
+                    "Consent reset. You will be asked to confirm again on next launch.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        )
+    }
 
     if (showPrivacyPolicyDialog) {
-        OfficialPrivacyPolicyDialog(onDismiss = { showPrivacyPolicyDialog = false })
+        OfficialPrivacyPolicyDialog(
+            initialTab = activeLegalTab,
+            onDismiss = { showPrivacyPolicyDialog = false }
+        )
+    }
+
+    if (showEditAdultProfileDialog && currentUser != null) {
+        AdultAccountRegistrationDialog(
+            email = currentUser?.email.orEmpty(),
+            initialFullName = registeredProfile?.fullName?.ifBlank { currentUser?.displayName.orEmpty() }
+                ?: currentUser?.displayName.orEmpty(),
+            initialIsoDob = registeredProfile?.dateOfBirth.orEmpty(),
+            isEditMode = true,
+            isBusy = accountBusy,
+            onSaveProfile = { fullName, day, month, year, onSuccess, onError ->
+                paymentViewModel.saveVerifiedAdultProfile(
+                    fullName = fullName,
+                    dayStr = day,
+                    monthStr = month,
+                    yearStr = year,
+                    onSuccess = {
+                        showEditAdultProfileDialog = false
+                        onSuccess()
+                    },
+                    onError = onError
+                )
+            },
+            onSignOutUnderageOrCancel = {
+                scope.launch {
+                    paymentViewModel.clearProfileCacheOnSignOut()
+                    auth?.let { GoogleAuthHelper.signOutCompletely(context, it) }
+                    showEditAdultProfileDialog = false
+                }
+            },
+            onDismissEdit = { showEditAdultProfileDialog = false }
+        )
+    }
+
+    if (showDeleteAccountDialog && currentUser != null) {
+        PermanentDeleteAccountDialog(
+            profile = registeredProfile,
+            fallbackEmail = currentUser?.email,
+            fallbackProfileId = UserProfileIdGenerator.forUid(currentUser?.uid),
+            isBusy = accountBusy || isSigningIn,
+            needsRecentLogin = deleteNeedsRecentLogin,
+            errorMessage = deleteErrorMessage,
+            onConfirmDelete = {
+                deleteErrorMessage = null
+                paymentViewModel.deleteAccountPermanently { outcome ->
+                    when (outcome) {
+                        is DeleteAccountOutcome.Deleted -> {
+                            showDeleteAccountDialog = false
+                            deleteNeedsRecentLogin = false
+                            deleteErrorMessage = null
+                            Toast.makeText(
+                                context,
+                                "Account and personal data permanently deleted.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is DeleteAccountOutcome.RequiresRecentLogin -> {
+                            deleteNeedsRecentLogin = true
+                            deleteErrorMessage = outcome.message
+                        }
+                        is DeleteAccountOutcome.Failed -> {
+                            deleteErrorMessage = outcome.message
+                        }
+                    }
+                }
+            },
+            onReverifyGoogleAndDelete = {
+                val firebaseAuth = auth
+                if (firebaseAuth == null) {
+                    deleteErrorMessage = "Authentication unavailable."
+                    return@PermanentDeleteAccountDialog
+                }
+                isSigningIn = true
+                deleteErrorMessage = null
+                scope.launch {
+                    val reauth = GoogleAuthHelper.signInWithGoogleInteractive(context, firebaseAuth)
+                    isSigningIn = false
+                    reauth.onSuccess {
+                        deleteNeedsRecentLogin = false
+                        paymentViewModel.deleteAccountPermanently { outcome ->
+                            when (outcome) {
+                                is DeleteAccountOutcome.Deleted -> {
+                                    showDeleteAccountDialog = false
+                                    deleteErrorMessage = null
+                                    Toast.makeText(
+                                        context,
+                                        "Account permanently deleted.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                is DeleteAccountOutcome.RequiresRecentLogin -> {
+                                    deleteNeedsRecentLogin = true
+                                    deleteErrorMessage = outcome.message
+                                }
+                                is DeleteAccountOutcome.Failed -> {
+                                    deleteErrorMessage = outcome.message
+                                }
+                            }
+                        }
+                    }.onFailure { err ->
+                        deleteErrorMessage = err.message ?: "Google verification cancelled."
+                    }
+                }
+            },
+            onDismiss = {
+                showDeleteAccountDialog = false
+                deleteNeedsRecentLogin = false
+                deleteErrorMessage = null
+            }
+        )
     }
 
     Scaffold(
@@ -133,11 +290,11 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // GOOGLE ACCOUNT & ADEXCHANGE SYNC
+            // GOOGLE ACCOUNT, 18+ PROFILE & ACCOUNT DELETION
             item {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "GOOGLE ACCOUNT & ADEXCHANGE SYNC",
+                    text = "GOOGLE ACCOUNT, 18+ PROFILE & DELETION",
                     color = CyberCyan,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -164,9 +321,10 @@ fun SettingsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = currentUser?.displayName?.ifBlank { null }
+                                    text = registeredProfile?.fullName?.ifBlank { null }
+                                        ?: currentUser?.displayName?.ifBlank { null }
                                         ?: currentUser?.email
-                                        ?: "Guest Mode (Google Sign-In Optional)",
+                                        ?: "Guest Mode (18+ Account Optional)",
                                     color = Color.White,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold
@@ -176,10 +334,22 @@ fun SettingsScreen(
                                     UserProfileIdGenerator.forUid(currentUser?.uid)
                                 }
                                 Text(
-                                    text = currentUser?.email ?: "Sign in with Google only when using Cloud AdExchange",
+                                    text = currentUser?.email
+                                        ?: "Sign in with Google (Gmail & Password verified by Google) + Full Name & DOB (18+ only)",
                                     color = Color(0xFF94A3B8),
-                                    fontSize = 11.5.sp
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 15.sp
                                 )
+                                if (registeredProfile != null) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "DOB: ${AgeVerificationPolicy.toDisplayDob(registeredProfile.dateOfBirth)} • 18+ Age Verified ✅",
+                                        color = CyberGreen,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.testTag("settings_verified_adult_dob")
+                                    )
+                                }
                                 if (profileId.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Row(
@@ -221,9 +391,10 @@ fun SettingsScreen(
                                 } else {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Sign in with Google to activate your unique 03 Profile ID & VIP Sync",
+                                        text = "18+ Account Rule: Sign in with Google, enter your Name & Date of Birth (18+). You can delete your account forever anytime.",
                                         color = Color(0xFFFBBF24),
-                                        fontSize = 10.5.sp
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp
                                     )
                                 }
                                 if (isFounder) {
@@ -242,6 +413,7 @@ fun SettingsScreen(
                                     onClick = {
                                         scope.launch {
                                             signInErrorDetail = null
+                                            paymentViewModel.clearProfileCacheOnSignOut()
                                             GoogleAuthHelper.signOutCompletely(context, auth)
                                         }
                                     },
@@ -299,6 +471,58 @@ fun SettingsScreen(
                                     Text(
                                         text = if (isSigningIn) "Wait..." else "Sign In",
                                         fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (currentUser != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showEditAdultProfileDialog = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("edit_account_profile_button"),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, CyberCyan.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text(
+                                        text = if (registeredProfile == null) "Complete 18+ Profile" else "Edit Name & DOB",
+                                        color = CyberCyan,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        deleteNeedsRecentLogin = false
+                                        deleteErrorMessage = null
+                                        showDeleteAccountDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("delete_account_permanently_button"),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = Color(0xFF450A0A),
+                                        contentColor = Color(0xFFFCA5A5)
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteForever,
+                                        contentDescription = "Delete Account Permanently",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Delete Account",
+                                        fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -622,7 +846,7 @@ fun SettingsScreen(
 
                         Switch(
                             checked = hybridCloud,
-                            onCheckedChange = { hybridCloud = it },
+                            onCheckedChange = { viewModel.toggleHybridCloud(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.Black,
                                 checkedTrackColor = CyberCyan,
@@ -666,7 +890,7 @@ fun SettingsScreen(
 
                         Switch(
                             checked = recursiveOpt,
-                            onCheckedChange = { recursiveOpt = it },
+                            onCheckedChange = { viewModel.toggleRecursiveOpt(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.Black,
                                 checkedTrackColor = CyberCyan,
@@ -885,6 +1109,7 @@ fun SettingsScreen(
                                 .background(Color(0xFF0A2238))
                                 .clickable {
                                     CyberSoundEngine.playTactileChime(context)
+                                    activeLegalTab = LegalPolicyTab.PRIVACY
                                     showPrivacyPolicyDialog = true
                                 }
                                 .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -914,6 +1139,100 @@ fun SettingsScreen(
                                 Text(
                                     text = "Read ->",
                                     color = CyberCyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Terms, AI Safety Rules & Grievance Officer Button
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0A2238))
+                                .clickable {
+                                    CyberSoundEngine.playTactileChime(context)
+                                    activeLegalTab = LegalPolicyTab.GRIEVANCE
+                                    showPrivacyPolicyDialog = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("open_terms_grievance_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.SupportAgent,
+                                        contentDescription = null,
+                                        tint = CyberGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Terms, AI Safety & Grievance Officer",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+
+                                Text(
+                                    text = "Open ->",
+                                    color = CyberGreen,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // DPDP Data & Permission Consent Review / Reset Button
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFF0A2238))
+                                .clickable {
+                                    CyberSoundEngine.playTactileChime(context)
+                                    DpdpConsentStorage.resetConsent(context)
+                                    showDpdpConsentDialog = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("review_dpdp_consent_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.GppGood,
+                                        contentDescription = null,
+                                        tint = Color(0xFF38BDF8),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Review / Reset DPDP Data Consent",
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+
+                                Text(
+                                    text = "Review ->",
+                                    color = Color(0xFF38BDF8),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1170,7 +1489,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Version: 1.0.0 (Production Release)",
+                            text = "Version: ${com.example.BuildConfig.VERSION_NAME} (Build ${com.example.BuildConfig.VERSION_CODE} • Production Release)",
                             color = Color(0xFF94A3B8),
                             fontSize = 12.sp
                         )

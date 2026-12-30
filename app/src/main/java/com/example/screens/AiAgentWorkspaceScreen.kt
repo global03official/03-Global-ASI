@@ -618,7 +618,8 @@ fun AiAgentWorkspaceScreen(
                     showAgentUnlockDialog = false
                     viewModel.startAutonomousAgentWork(context)
                 },
-                onDismiss = { showAgentUnlockDialog = false }
+                onDismiss = { showAgentUnlockDialog = false },
+                showFreeTrialButton = false
             )
         }
     }
@@ -1281,6 +1282,14 @@ private fun DeliverableArtifactCard(
                     fontSize = 11.sp
                 )
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            com.example.components.ReportAiContentButton(
+                sourceScreen = "AI Agent Workspace",
+                contentExcerpt = deliverable.summary + "\n" + deliverable.rawContent.take(300),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }

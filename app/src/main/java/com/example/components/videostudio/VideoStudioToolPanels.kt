@@ -52,6 +52,7 @@ fun VideoStudioActiveToolPanel(
     onPickPipImage: () -> Unit,
     onPickAudioFile: () -> Unit,
     onPickVideoFromGallery: () -> Unit = {},
+    onLoadDemoClip: () -> Unit = {},
     onCloseTool: () -> Unit
 ) {
     val context = LocalContext.current
@@ -89,7 +90,10 @@ fun VideoStudioActiveToolPanel(
         when (tool) {
             VideoStudioTool.TRIM -> {
                 if (clip == null) {
-                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                    EmptyClipGalleryPrompt(
+                        onPickVideoFromGallery = onPickVideoFromGallery,
+                        onLoadDemoClip = onLoadDemoClip
+                    )
                 } else {
                     val dur = clip.rawDurationMs.coerceAtLeast(1000L).toFloat()
                     Text(
@@ -570,7 +574,10 @@ fun VideoStudioActiveToolPanel(
 
             VideoStudioTool.SPEED -> {
                 if (clip == null) {
-                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                    EmptyClipGalleryPrompt(
+                        onPickVideoFromGallery = onPickVideoFromGallery,
+                        onLoadDemoClip = onLoadDemoClip
+                    )
                 } else {
                     val presets = listOf(0.25f to "0.25x", 0.5f to "0.5x", 1.0f to "1x", 1.5f to "1.5x", 2.0f to "2x", 4.0f to "4x")
                     Row(
@@ -733,7 +740,10 @@ fun VideoStudioActiveToolPanel(
 
             VideoStudioTool.AI_TRIM -> {
                 if (clip == null) {
-                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                    EmptyClipGalleryPrompt(
+                        onPickVideoFromGallery = onPickVideoFromGallery,
+                        onLoadDemoClip = onLoadDemoClip
+                    )
                 } else {
                     var isAnalyzing by remember { mutableStateOf(false) }
                     Text(
@@ -890,7 +900,10 @@ fun VideoStudioActiveToolPanel(
 
             VideoStudioTool.ROTATE -> {
                 if (clip == null) {
-                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                    EmptyClipGalleryPrompt(
+                        onPickVideoFromGallery = onPickVideoFromGallery,
+                        onLoadDemoClip = onLoadDemoClip
+                    )
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -911,7 +924,10 @@ fun VideoStudioActiveToolPanel(
 
             VideoStudioTool.FLIP -> {
                 if (clip == null) {
-                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                    EmptyClipGalleryPrompt(
+                        onPickVideoFromGallery = onPickVideoFromGallery,
+                        onLoadDemoClip = onLoadDemoClip
+                    )
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -929,7 +945,10 @@ fun VideoStudioActiveToolPanel(
 
             VideoStudioTool.CROP -> {
                 if (clip == null) {
-                    EmptyClipGalleryPrompt(onPickVideoFromGallery = onPickVideoFromGallery)
+                    EmptyClipGalleryPrompt(
+                        onPickVideoFromGallery = onPickVideoFromGallery,
+                        onLoadDemoClip = onLoadDemoClip
+                    )
                 } else {
                     OrangeChipRow(listOf("Original", "1:1", "4:5", "9:16", "16:9", "3:4"), clip.cropRatio) { ratio ->
                         onUpdateClip(activeClipIndex, clip.copy(cropRatio = ratio), true)
@@ -944,26 +963,41 @@ fun VideoStudioActiveToolPanel(
 
 @Composable
 private fun EmptyClipGalleryPrompt(
-    onPickVideoFromGallery: () -> Unit
+    onPickVideoFromGallery: () -> Unit,
+    onLoadDemoClip: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Select a video or photo from your Gallery first to use this tool.",
+            text = "Select a video from Gallery or load the 3D Demo Clip to edit right away.",
             color = Color(0xFF4B5563),
             fontSize = 11.5.sp
         )
-        Button(
-            onClick = onPickVideoFromGallery,
-            colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Select Video from Gallery", fontWeight = FontWeight.Bold)
+            Button(
+                onClick = onPickVideoFromGallery,
+                colors = ButtonDefaults.buttonColors(containerColor = VideoStudioAccent, contentColor = Color.White),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Gallery Video", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onLoadDemoClip,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(0.95f)
+            ) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = VideoStudioAccent, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(5.dp))
+                Text("3D Demo Clip", color = VideoStudioAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }

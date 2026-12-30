@@ -729,8 +729,9 @@ object HubOptionsCatalog {
             icon = Icons.Default.Visibility,
             badge = "VISION AUDIT",
             onLaunch = { vm, ctx ->
+                val unlocked = vm.isToolUnlocked("truthlens_pro")
                 vm.toggleNeuralVisionDialog(true)
-                Toast.makeText(ctx, "TruthLens Neural Vision Online", Toast.LENGTH_SHORT).show()
+                if (unlocked) Toast.makeText(ctx, "TruthLens Neural Vision Online", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -876,8 +877,9 @@ object HubOptionsCatalog {
             icon = Icons.Default.AttachMoney,
             badge = "LIVE MARKET",
             onLaunch = { vm, ctx ->
+                val unlocked = vm.isToolUnlocked("sovereign_financial")
                 vm.toggleLiveMarketTerminalDialog(true)
-                Toast.makeText(ctx, "Live Market Terminal Opened", Toast.LENGTH_SHORT).show()
+                if (unlocked) Toast.makeText(ctx, "Live Market Terminal Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -888,8 +890,9 @@ object HubOptionsCatalog {
             icon = Icons.Default.CurrencyBitcoin,
             badge = "ARBITRAGE",
             onLaunch = { vm, ctx ->
+                val unlocked = vm.isToolUnlocked("sovereign_financial")
                 vm.toggleLiveMarketTerminalDialog(true)
-                Toast.makeText(ctx, "Live Crypto & FX Arbitrage Terminal Opened", Toast.LENGTH_SHORT).show()
+                if (unlocked) Toast.makeText(ctx, "Live Crypto & FX Arbitrage Terminal Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1004,8 +1007,9 @@ object HubOptionsCatalog {
             icon = Icons.Default.CameraAlt,
             badge = "AR SCANNER",
             onLaunch = { vm, ctx ->
+                val unlocked = vm.isToolUnlocked("truthlens_pro")
                 vm.toggleNeuralVisionDialog(true)
-                Toast.makeText(ctx, "AR Cyber-Vision Scanner Online", Toast.LENGTH_SHORT).show()
+                if (unlocked) Toast.makeText(ctx, "AR Cyber-Vision Scanner Online", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(
@@ -1204,8 +1208,9 @@ object HubOptionsCatalog {
             icon = Icons.Default.Fingerprint,
             badge = "LEVEL 5",
             onLaunch = { vm, ctx ->
+                val unlocked = vm.isToolUnlocked("encrypted_secret_vault")
                 vm.toggleBiometricVaultDialog(true)
-                Toast.makeText(ctx, "Biometric Retina Vault Opened", Toast.LENGTH_SHORT).show()
+                if (unlocked) Toast.makeText(ctx, "Biometric Retina Vault Opened", Toast.LENGTH_SHORT).show()
             }
         ),
         HubOptionItem(

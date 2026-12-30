@@ -64,11 +64,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.os.SystemClock
 import com.example.util.CyberSoundEngine
 import com.example.util.VideoStudioEngine
 import com.example.viewmodel.AsiViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -84,9 +86,10 @@ fun ProVideoStudioDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    val initialPendingClip = remember { viewModel.consumePendingVideoClip() }
     var project by remember {
         mutableStateOf(
-            VideoProjectState(clips = emptyList())
+            VideoProjectState(clips = listOfNotNull(initialPendingClip))
         )
     }
     var undoStack by remember { mutableStateOf<List<VideoProjectState>>(emptyList()) }
@@ -124,6 +127,7 @@ fun ProVideoStudioDialog(
     var showHelpDialog by remember { mutableStateOf(false) }
     var showExportModal by remember { mutableStateOf(false) }
     var isExporting by remember { mutableStateOf(false) }
+    var isImportingMedia by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
 
     fun commitProject(newState: VideoProjectState, recordUndo: Boolean = true) {
@@ -182,7 +186,12 @@ fun ProVideoStudioDialog(
             if (active?.uri != null && !active.isMuted && active.volume > 0.01f) {
                 runCatching {
                     val clipMp = MediaPlayer().apply {
-                        setDataSource(context, active.uri)
+                        setOnErrorListener { _, _, _ -> true }
+                        if (active.uri.scheme == "file" && !active.uri.path.isNullOrBlank()) {
+                            setDataSource(active.uri.path!!)
+                        } else {
+                            setDataSource(context, active.uri)
+                        }
                         val v = (active.volume * project.masterVolume).coerceIn(0f, 1f)
                         setVolume(v, v)
                         isLooping = true
@@ -198,7 +207,9 @@ fun ProVideoStudioDialog(
             allAudio.forEach { tr ->
                 runCatching {
                     val mp = MediaPlayer().apply {
+                        setOnErrorListener { _, _, _ -> true }
                         when {
+                            tr.uri != null && tr.uri.scheme == "file" && !tr.uri.path.isNullOrBlank() -> setDataSource(tr.uri.path!!)
                             tr.uri != null -> setDataSource(context, tr.uri)
                             tr.filePath != null -> setDataSource(tr.filePath)
                             else -> return@apply
@@ -219,12 +230,19 @@ fun ProVideoStudioDialog(
         }
     }
 
-    // Smooth playback loop
+    val latestProject by rememberUpdatedState(project)
+    val latestPlayheadMs by rememberUpdatedState(currentPlayheadMs)
+    val latestCompareOriginal by rememberUpdatedState(isCompareOriginal)
+
+    // Smooth wall-clock playback loop
     LaunchedEffect(isPlaying, project.totalDurationMs, project.clips) {
-        while (isPlaying) {
-            delay(50L)
-            val stepMs = 50L
-            val next = currentPlayheadMs + stepMs
+        var lastTickRealtime = SystemClock.elapsedRealtime()
+        while (isActive && isPlaying) {
+            delay(45L)
+            val now = SystemClock.elapsedRealtime()
+            val deltaMs = (now - lastTickRealtime).coerceIn(16L, 250L)
+            lastTickRealtime = now
+            val next = currentPlayheadMs + deltaMs
             currentPlayheadMs = if (next >= project.totalDurationMs) 0L else next
             var acc = 0L
             for (i in project.clips.indices) {
@@ -238,9 +256,41 @@ fun ProVideoStudioDialog(
         }
     }
 
-    // Real-time frame renderer
-    LaunchedEffect(currentPlayheadMs, project, isCompareOriginal) {
-        val bucketMs = (currentPlayheadMs / 45L) * 45L
+    // Non-cancelling real-time frame renderer while playing (prevents 50ms tick cancellation)
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastBucketMs = -1L
+        var lastProjRef: VideoProjectState? = null
+        var lastCompare: Boolean? = null
+        while (isActive && isPlaying) {
+            val proj = latestProject
+            val cmp = latestCompareOriginal
+            val bucketMs = (latestPlayheadMs / 80L) * 80L
+            if (bucketMs != lastBucketMs || proj !== lastProjRef || cmp != lastCompare) {
+                val rendered = withContext(Dispatchers.Default) {
+                    VideoStudioEngine.renderFrameAtTimelineMs(
+                        context = context,
+                        project = proj,
+                        timelineMs = bucketMs,
+                        targetW = 480,
+                        targetH = 680,
+                        bypassFiltersAndAdjust = cmp,
+                        exactVideoFrames = false
+                    )
+                }
+                previewFrame = rendered
+                lastBucketMs = bucketMs
+                lastProjRef = proj
+                lastCompare = cmp
+            }
+            delay(25L)
+        }
+    }
+
+    // Exact crisp frame renderer when paused, scrubbing, or editing tools
+    LaunchedEffect(currentPlayheadMs, project, isCompareOriginal, isPlaying, seekRevision) {
+        if (isPlaying) return@LaunchedEffect
+        val bucketMs = (currentPlayheadMs / 20L) * 20L
         val rendered = withContext(Dispatchers.Default) {
             VideoStudioEngine.renderFrameAtTimelineMs(
                 context = context,
@@ -248,10 +298,19 @@ fun ProVideoStudioDialog(
                 timelineMs = bucketMs,
                 targetW = 540,
                 targetH = 780,
-                bypassFiltersAndAdjust = isCompareOriginal
+                bypassFiltersAndAdjust = isCompareOriginal,
+                exactVideoFrames = true
             )
         }
         previewFrame = rendered
+    }
+
+    fun loadDemoClipIntoTimeline() {
+        val demo = VideoStudioEngine.buildDemoClip("Welcome3D", 10_000L)
+        val updatedClips = project.clips + demo
+        commitProject(project.copy(clips = updatedClips), true)
+        activeClipIndex = updatedClips.lastIndex
+        Toast.makeText(context, "Added 3D Demo Clip (10s) to timeline!", Toast.LENGTH_SHORT).show()
     }
 
     // Media Pickers (Zero-permission Photo Picker + OpenDocument for Audio)
@@ -260,13 +319,19 @@ fun ProVideoStudioDialog(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val clip = VideoStudioEngine.loadClipFromVideoUri(context, uri)
-                if (clip != null) {
-                    commitProject(project.copy(clips = project.clips + clip), true)
-                    activeClipIndex = project.clips.size - 1
-                    Toast.makeText(context, "Added video clip to timeline!", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(context, "Could not decode video", Toast.LENGTH_SHORT).show()
+                isImportingMedia = true
+                try {
+                    val clip = VideoStudioEngine.loadClipFromVideoUri(context, uri)
+                    if (clip != null) {
+                        val updatedClips = project.clips + clip
+                        commitProject(project.copy(clips = updatedClips), true)
+                        activeClipIndex = updatedClips.lastIndex
+                        Toast.makeText(context, "Added video clip to timeline!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not decode this video format. Try MP4.", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    isImportingMedia = false
                 }
             }
         }
@@ -277,11 +342,19 @@ fun ProVideoStudioDialog(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val clip = VideoStudioEngine.loadClipFromPhotoUri(context, uri)
-                if (clip != null) {
-                    commitProject(project.copy(clips = project.clips + clip), true)
-                    activeClipIndex = project.clips.size - 1
-                    Toast.makeText(context, "Added 5s photo clip to timeline!", Toast.LENGTH_SHORT).show()
+                isImportingMedia = true
+                try {
+                    val clip = VideoStudioEngine.loadClipFromPhotoUri(context, uri)
+                    if (clip != null) {
+                        val updatedClips = project.clips + clip
+                        commitProject(project.copy(clips = updatedClips), true)
+                        activeClipIndex = updatedClips.lastIndex
+                        Toast.makeText(context, "Added 5s photo clip to timeline!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not load selected photo.", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    isImportingMedia = false
                 }
             }
         }
@@ -365,6 +438,7 @@ fun ProVideoStudioDialog(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(36.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFFF3F4F6))
@@ -378,6 +452,7 @@ fun ProVideoStudioDialog(
                         }
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(Color(0xFFE5E7EB))
@@ -391,9 +466,17 @@ fun ProVideoStudioDialog(
                     Button(
                         onClick = {
                             isPlaying = false
-                            if (project.clips.isEmpty()) {
-                                Toast.makeText(context, "Please select a video or photo from Gallery first", Toast.LENGTH_SHORT).show()
-                                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                            val hasEditsWithoutClip = project.filterId != "original" ||
+                                project.videoEffect != "None" ||
+                                project.templateId != "None" ||
+                                project.textLayers.isNotEmpty() ||
+                                project.stickerLayers.isNotEmpty() ||
+                                project.captions.isNotEmpty() ||
+                                project.pipLayer != null ||
+                                project.enhancePreset != "None"
+                            if (project.clips.isEmpty() && !hasEditsWithoutClip) {
+                                Toast.makeText(context, "Select a video, photo, or 3D Demo Clip first", Toast.LENGTH_SHORT).show()
+                                showAddClipSheet = true
                             } else {
                                 showExportModal = true
                             }
@@ -409,6 +492,18 @@ fun ProVideoStudioDialog(
             }
 
             // CENTER VIDEO PREVIEW STAGE
+            val hasVisualEditsOrTool = project.clips.isNotEmpty() ||
+                activeTool != null ||
+                project.filterId != "original" ||
+                project.videoEffect != "None" ||
+                project.templateId != "None" ||
+                project.textLayers.isNotEmpty() ||
+                project.stickerLayers.isNotEmpty() ||
+                project.captions.isNotEmpty() ||
+                project.pipLayer != null ||
+                project.bgRatio != "Original" ||
+                project.enhancePreset != "None"
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -417,14 +512,15 @@ fun ProVideoStudioDialog(
                     .onSizeChanged { previewCanvasSize = it },
                 contentAlignment = Alignment.Center
             ) {
-                if (project.clips.isEmpty()) {
+                if (!hasVisualEditsOrTool) {
                     Welcome03ThreeDStage(
                         onSelectVideo = {
                             videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         },
                         onSelectPhoto = {
                             photoClipPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        }
+                        },
+                        onLoadDemoClip = { loadDemoClipIntoTimeline() }
                     )
                 } else {
                     previewFrame?.let { bmp ->
@@ -458,6 +554,26 @@ fun ProVideoStudioDialog(
                                 },
                             contentScale = ContentScale.Fit
                         )
+                    }
+                }
+
+                if (isImportingMedia) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(color = VideoStudioAccent)
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Decoding Media from Gallery...",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
@@ -544,6 +660,7 @@ fun ProVideoStudioDialog(
                             contentDescription = "Undo",
                             tint = if (undoStack.isNotEmpty()) Color(0xFF1F2937) else Color(0xFFD1D5DB),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(22.dp)
                                 .clickable(enabled = undoStack.isNotEmpty()) { performUndo() }
                         )
@@ -552,6 +669,7 @@ fun ProVideoStudioDialog(
                             contentDescription = "Redo",
                             tint = if (redoStack.isNotEmpty()) Color(0xFF1F2937) else Color(0xFFD1D5DB),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(22.dp)
                                 .clickable(enabled = redoStack.isNotEmpty()) { performRedo() }
                         )
@@ -563,6 +681,7 @@ fun ProVideoStudioDialog(
                             contentDescription = "Jump Start",
                             tint = Color(0xFF111827),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(24.dp)
                                 .clickable {
                                     currentPlayheadMs = 0L
@@ -575,6 +694,7 @@ fun ProVideoStudioDialog(
                             contentDescription = "Play/Pause",
                             tint = Color(0xFF111827),
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(30.dp)
                                 .clickable { isPlaying = !isPlaying }
                                 .testTag("video_play_pause_button")
@@ -586,6 +706,7 @@ fun ProVideoStudioDialog(
                         contentDescription = "Fullscreen Preview",
                         tint = Color(0xFF1F2937),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .size(22.dp)
                             .clickable { isFullscreenPreview = true }
                     )
@@ -697,6 +818,7 @@ fun ProVideoStudioDialog(
                         onPickVideoFromGallery = {
                             videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         },
+                        onLoadDemoClip = { loadDemoClipIntoTimeline() },
                         onCloseTool = { activeTool = null }
                     )
                 } else {
@@ -988,6 +1110,17 @@ fun ProVideoStudioDialog(
                         Spacer(Modifier.width(6.dp))
                         Text("Select Photo as 5s Animated Clip")
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showAddClipSheet = false
+                            loadDemoClipIntoTimeline()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, null, tint = VideoStudioAccent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Load 3D Hologram Demo Clip (10s)", color = VideoStudioAccent, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             confirmButton = {
@@ -1135,7 +1268,8 @@ fun ProVideoStudioDialog(
 @Composable
 private fun Welcome03ThreeDStage(
     onSelectVideo: () -> Unit,
-    onSelectPhoto: () -> Unit
+    onSelectPhoto: () -> Unit,
+    onLoadDemoClip: () -> Unit = {}
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "welcome_3d_stage")
     val tiltY by infiniteTransition.animateFloat(
@@ -1349,6 +1483,23 @@ private fun Welcome03ThreeDStage(
                         color = Color(0xFFBAE6FD),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF1A120B).copy(alpha = 0.92f))
+                        .border(1.dp, VideoStudioAccent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .clickable { onLoadDemoClip() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .testTag("welcome_demo_clip_button")
+                ) {
+                    Text(
+                        text = "✨ 3D Demo Clip",
+                        color = Color(0xFFFED7AA),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
                 }

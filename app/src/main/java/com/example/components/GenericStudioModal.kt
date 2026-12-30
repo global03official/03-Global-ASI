@@ -489,6 +489,11 @@ fun GenericStudioModal(
                                                 Text("AI Agent →", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
                                             }
                                         }
+                                        com.example.components.ReportAiContentButton(
+                                            sourceScreen = factory.title,
+                                            contentExcerpt = output,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
                                     }
                                 }
                             }

@@ -37,7 +37,7 @@ object MasterToolAccessPolicy {
         includedVipTier = SubscriptionTier.CREATOR_PRO,
         upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
         upgradeVipPriceInr = 999,
-        highlightFeatures = features
+        highlightFeatures = features + "28-Day Validity • Fair Daily AI Limits Active"
     )
 
     private fun agentProFactory(
@@ -55,7 +55,7 @@ object MasterToolAccessPolicy {
         includedVipTier = SubscriptionTier.AGENT_PRO,
         upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
         upgradeVipPriceInr = 999,
-        highlightFeatures = features
+        highlightFeatures = features + "28-Day Validity • Fair Daily AI Limits Active"
     )
 
     private fun sovereignVipFactory(
@@ -73,7 +73,7 @@ object MasterToolAccessPolicy {
         includedVipTier = SubscriptionTier.SOVEREIGN_VIP,
         upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
         upgradeVipPriceInr = 999,
-        highlightFeatures = features
+        highlightFeatures = features + "28-Day Validity • Fair Daily AI Limits Active"
     )
 
     val paidToolSpecs: Map<String, MasterToolPricingSpec> = mapOf(
@@ -90,7 +90,7 @@ object MasterToolAccessPolicy {
             upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
             upgradeVipPriceInr = 999,
             highlightFeatures = listOf(
-                "6 HD AI Artworks/Day (Upgraded from 2/day Free)",
+                "8 HD AI Artworks/Day (Upgraded from 4/day Free)",
                 "15 AI Video Storyboards & Reels Scripts/Day",
                 "Local Gallery Export at Zero Cloud Cost"
             )
@@ -107,8 +107,8 @@ object MasterToolAccessPolicy {
             upgradeVipTier = SubscriptionTier.SOVEREIGN_VIP,
             upgradeVipPriceInr = 999,
             highlightFeatures = listOf(
-                "31 Pro Photo Edit Tools, Curves & Color Grading",
-                "30 Cinematic Video Studio LUTs, Trim & Speed Ramp",
+                "18 Pro Photo Edit Tools + 17 Adjust Controls & Curves",
+                "19 Pro Video Studio Tools + 16 Grading Controls & Speed Ramp",
                 "Unlocks Master Cinematic Editor Suite (28 Days)"
             )
         ),
@@ -248,7 +248,7 @@ object MasterToolAccessPolicy {
             "03 Recursive Reasoner Swarm",
             listOf(
                 "36-Engine Deep Logic & Mathematical Proof Swarm",
-                "Unlocks ALL Pro Master Tools & 48 Factories",
+                "Unlocks ALL Pro Master Tools & 47 Factories",
                 "Instant Activation via Direct UPI / 12-Digit UTR"
             )
         ),

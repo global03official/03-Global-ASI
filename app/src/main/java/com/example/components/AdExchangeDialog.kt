@@ -361,7 +361,7 @@ fun AdExchangeDialog(
                                 ) {
                                     Text(
                                         text = when {
-                                            oemDirectUpiMode -> "${storeInstallInfo.displayName} (0% Store Commission) • Direct UPI (PhonePe / GPay / Paytm / QR) & UTR verification active."
+                                            oemDirectUpiMode -> "${storeInstallInfo.displayName} • Direct UPI (PhonePe / GPay / Paytm / QR) & UTR verification active."
                                             adSkuConfigured -> "Google Play SKU '${selectedPackage.playProductId}' Live (${billingState.livePrices[selectedPackage.playProductId] ?: selectedPackage.badgeText})"
                                             isPlayConnected -> "Google Play Connected • Play Console SKU '${selectedPackage.playProductId}' will process real payment once published in Play Console."
                                             else -> billingState.statusMessage

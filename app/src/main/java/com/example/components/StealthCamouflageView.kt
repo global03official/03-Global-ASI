@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -213,7 +214,7 @@ fun StealthCamouflageView(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF27272A))
                             .clickable { onButtonPress(fn) },
@@ -230,7 +231,7 @@ fun StealthCamouflageView(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF27272A))
                             .clickable { onButtonPress(fn) },
@@ -309,16 +310,20 @@ fun StealthCamouflageView(
         }
 
         // Discrete exit indicator
-        Text(
-            text = "Stealth Camouflage Active • Type 0303 = or tap DEG to exit",
-            color = Color(0xFF3F3F46),
-            fontSize = 10.sp,
-            textAlign = TextAlign.Center,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 4.dp)
-                .clickable { onUnlock() }
-        )
+                .heightIn(min = 48.dp)
+                .clickable { onUnlock() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Stealth Camouflage Active • Type 0303 = or tap DEG to exit",
+                color = Color(0xFF3F3F46),
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 

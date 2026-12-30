@@ -42,6 +42,10 @@ fun ASIMatrixScreen(
     val matrixOutput by viewModel.matrixOutput.collectAsState()
     val matrixHistory by viewModel.matrixHistory.collectAsState()
     val quotaState by viewModel.dailyQuotaState.collectAsState()
+    var showBookmarkedOnly by remember { mutableStateOf(false) }
+    val displayedHistory = remember(matrixHistory, showBookmarkedOnly) {
+        if (showBookmarkedOnly) matrixHistory.filter { it.isBookmarked } else matrixHistory
+    }
 
     LazyColumn(
         modifier = modifier
@@ -348,17 +352,28 @@ fun ASIMatrixScreen(
                         letterSpacing = 0.5.sp
                     )
                 }
-                Text(
-                    text = "All Logs",
-                    color = CyberCyan,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                val bookmarkedCount = remember(matrixHistory) { matrixHistory.count { it.isBookmarked } }
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { showBookmarkedOnly = !showBookmarkedOnly }
+                        .padding(horizontal = 10.dp, vertical = 12.dp)
+                        .testTag("matrix_logs_filter_toggle"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (showBookmarkedOnly) "Bookmarked ($bookmarkedCount)" else "All Logs (${matrixHistory.size})",
+                        color = if (showBookmarkedOnly) Color(0xFFFACC15) else CyberCyan,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
 
         // Reasoning Log Items (Real session history)
-        if (matrixHistory.isEmpty()) {
+        if (displayedHistory.isEmpty()) {
             item {
                 Box(
                     modifier = Modifier
@@ -369,14 +384,18 @@ fun ASIMatrixScreen(
                         .padding(14.dp)
                 ) {
                     Text(
-                        text = "No Matrix runs saved yet — tap 'EXECUTE 03 GLOBAL ASI ENGINE' above to run live analysis.",
+                        text = if (showBookmarkedOnly && matrixHistory.isNotEmpty()) {
+                            "No bookmarked reasoning logs yet — tap the Bookmark icon on any log or tap above to view All Logs."
+                        } else {
+                            "No Matrix runs saved yet — tap 'EXECUTE 03 GLOBAL ASI ENGINE' above to run live analysis."
+                        },
                         color = Color(0xFF94A3B8),
                         fontSize = 12.sp
                     )
                 }
             }
         } else {
-            items(matrixHistory, key = { it.id }) { logItem ->
+            items(displayedHistory, key = { it.id }) { logItem ->
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

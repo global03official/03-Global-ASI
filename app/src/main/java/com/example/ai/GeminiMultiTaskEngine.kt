@@ -2,24 +2,32 @@ package com.example.ai
 
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.data.AiBurstRateLimiter
+import com.example.data.AiRateLimitException
+import com.example.data.SponsoredAdRepository
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.AspectRatio
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.HarmBlockThreshold
+import com.google.firebase.ai.type.HarmCategory
 import com.google.firebase.ai.type.ImageConfig
 import com.google.firebase.ai.type.ImagePart
 import com.google.firebase.ai.type.ImageSize
+import com.google.firebase.ai.type.PromptBlockedException
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ResponseModality
+import com.google.firebase.ai.type.SafetySetting
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,12 +43,24 @@ object GeminiMultiTaskEngine {
     private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
     private const val IMAGE_MODEL = "gemini-nano-banana-2.1"
 
-    private const val PRIMARY_TIMEOUT_MS = 25_000L
-    private const val FALLBACK_TIMEOUT_MS = 35_000L
+    private const val PRIMARY_TIMEOUT_MS = 15_000L
+    private const val FALLBACK_TIMEOUT_MS = 25_000L
     private const val IMAGE_TIMEOUT_MS = 60_000L
+
+    private val DEFAULT_SAFETY_SETTINGS = listOf(
+        SafetySetting(HarmCategory.HARASSMENT, HarmBlockThreshold.MEDIUM_AND_ABOVE),
+        SafetySetting(HarmCategory.HATE_SPEECH, HarmBlockThreshold.MEDIUM_AND_ABOVE),
+        SafetySetting(HarmCategory.SEXUALLY_EXPLICIT, HarmBlockThreshold.LOW_AND_ABOVE),
+        SafetySetting(HarmCategory.DANGEROUS_CONTENT, HarmBlockThreshold.MEDIUM_AND_ABOVE)
+    )
 
     private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
     private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
+
+    private fun isVerifiedFounderSession(): Boolean {
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull() ?: return false
+        return user.email.equals(SponsoredAdRepository.FOUNDER_EMAIL, ignoreCase = true) && user.isEmailVerified
+    }
 
     private fun isTransientFailure(t: Throwable): Boolean {
         if (t is CancellationException && t !is TimeoutCancellationException) return false
@@ -69,7 +89,10 @@ object GeminiMultiTaskEngine {
                     this.thinkingLevel = thinkingLevel
                 }
             },
-            systemInstruction = content { text(systemInstruction) }
+            safetySettings = DEFAULT_SAFETY_SETTINGS,
+            systemInstruction = content {
+                text("${AiContentSafetyPolicy.GLOBAL_AI_SAFETY_DIRECTIVE}\n\n$systemInstruction")
+            }
         )
     }
 
@@ -91,7 +114,10 @@ object GeminiMultiTaskEngine {
                     this.thinkingLevel = thinkingLevel
                 }
             },
-            systemInstruction = content { text(systemInstruction) }
+            safetySettings = DEFAULT_SAFETY_SETTINGS,
+            systemInstruction = content {
+                text("${AiContentSafetyPolicy.GLOBAL_AI_SAFETY_DIRECTIVE}\n\n$systemInstruction")
+            }
         )
     }
 
@@ -100,18 +126,26 @@ object GeminiMultiTaskEngine {
         prompt: String,
         preferFastLite: Boolean = false,
         maxTokens: Int = 4096
-    ): Flow<String> = streamContentInternal(
-        inputContent = content { text(prompt) },
-        systemInstruction = systemInstruction,
-        preferFastLite = preferFastLite,
-        maxTokens = maxTokens
-    )
+    ): Flow<String> {
+        AiAuthGate.requireSignedInUser()
+        AiContentSafetyPolicy.requireSafePrompt(prompt)
+        AiBurstRateLimiter.requireWithinLimit(isFounder = isVerifiedFounderSession())
+        return streamContentInternal(
+            inputContent = content { text(prompt) },
+            systemInstruction = systemInstruction,
+            preferFastLite = preferFastLite,
+            maxTokens = maxTokens
+        )
+    }
 
     fun analyzeImageStream(
         bitmap: Bitmap,
         systemInstruction: String,
         prompt: String
     ): Flow<String> {
+        AiAuthGate.requireSignedInUser()
+        AiContentSafetyPolicy.requireSafePrompt(prompt)
+        AiBurstRateLimiter.requireWithinLimit(isFounder = isVerifiedFounderSession())
         val scaled = scaleBitmapForVision(bitmap, maxDim = 1400)
         return streamContentInternal(
             inputContent = content {
@@ -150,8 +184,9 @@ object GeminiMultiTaskEngine {
         if (preferFastLite) {
             runAttempt(FALLBACK_MODEL, ThinkingLevel.MINIMAL, FALLBACK_TIMEOUT_MS)
         } else {
+            val primaryThinking = if (maxTokens > 4096) ThinkingLevel.LOW else ThinkingLevel.MINIMAL
             try {
-                runAttempt(PRIMARY_MODEL, ThinkingLevel.LOW, PRIMARY_TIMEOUT_MS)
+                runAttempt(PRIMARY_MODEL, primaryThinking, PRIMARY_TIMEOUT_MS)
             } catch (t: Throwable) {
                 currentCoroutineContext().ensureActive()
                 if (t is CancellationException && t !is TimeoutCancellationException) throw t
@@ -191,6 +226,9 @@ object GeminiMultiTaskEngine {
         responseSchema: Schema,
         maxTokens: Int = 4096
     ): String {
+        AiAuthGate.requireSignedInUser()
+        AiContentSafetyPolicy.requireSafePrompt(prompt)
+        AiBurstRateLimiter.requireWithinLimit(isFounder = isVerifiedFounderSession())
         suspend fun runJsonAttempt(modelName: String, thinking: ThinkingLevel, timeoutMs: Long): String {
             val model = buildJsonModel(modelName, thinking, systemInstruction, responseSchema, maxTokens)
             val sb = StringBuilder()
@@ -226,6 +264,9 @@ object GeminiMultiTaskEngine {
         style: String = "Photorealistic Studio",
         aspectRatioLabel: String = "1:1"
     ): Bitmap {
+        AiAuthGate.requireSignedInUser()
+        AiContentSafetyPolicy.requireSafePrompt(prompt)
+        AiBurstRateLimiter.requireWithinLimit(isFounder = isVerifiedFounderSession())
         val ratio = when {
             aspectRatioLabel.contains("16:9") -> AspectRatio.LANDSCAPE_16x9
             aspectRatioLabel.contains("9:16") -> AspectRatio.PORTRAIT_9x16
@@ -242,7 +283,8 @@ object GeminiMultiTaskEngine {
         }
         val imageModel = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = IMAGE_MODEL,
-            generationConfig = config
+            generationConfig = config,
+            safetySettings = DEFAULT_SAFETY_SETTINGS
         )
         val styledPrompt = "$prompt\nVisual art direction: $style, crisp detail, clean framing, high visual fidelity."
         val response = withTimeout(IMAGE_TIMEOUT_MS) {
@@ -282,6 +324,14 @@ object GeminiMultiTaskEngine {
         Log.e(TAG, "Firebase AI execution error", t)
         val raw = t.localizedMessage.orEmpty()
         return when {
+            t is AiAuthRequiredException ->
+                t.message ?: "03 AI use karne ke liye Google Sign-In zaroori hai."
+            t is AiSafetyPolicyException ->
+                t.message ?: "Prompt blocked by 03 AI Content Safety Policy."
+            t is AiRateLimitException ->
+                t.message ?: "Too many AI requests in 1 minute. Please wait a few seconds."
+            t is PromptBlockedException ->
+                "Blocked by AI Safety Filters: This prompt or output violates safety guidelines."
             t is TimeoutCancellationException ->
                 "Network slow hai — AI request timed out. Internet check karke dobara try karein."
             raw.contains("403") || raw.contains("AppCheck", ignoreCase = true) ->

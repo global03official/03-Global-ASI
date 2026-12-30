@@ -47,13 +47,40 @@ service cloud.firestore {
       return status in ['ACTIVE', 'PAUSED'];
     }
 
+    function isValidActionUrl(url) {
+      return url is string &&
+             url.size() <= 300 &&
+             (
+               url == '' ||
+               url.matches('^(https?://[^\\s]+|tel:[0-9+\\-\\s]{5,24}|[0-9+\\-\\s]{5,24}|[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(/[^\\s]*)?)$')
+             );
+    }
+
+    function isSafeGatewayUrl(url) {
+      return url is string &&
+             url.size() <= 200 &&
+             (
+               url == '' ||
+               (
+                 url.matches('^https://[^\\s@]+$') &&
+                 !url.matches('^https://(localhost|127\\.|10\\.|192\\.168\\.|169\\.254\\.|0\\.0\\.0\\.0|172\\.(1[6-9]|2[0-9]|3[01])\\.).*$')
+               )
+             );
+    }
+
+    function matchesAuthEmail(emailVal) {
+      return emailVal is string &&
+             emailVal.size() <= 120 &&
+             (emailVal == '' || !('email' in request.auth.token) || emailVal == request.auth.token.email);
+    }
+
     function isValidSponsoredAd(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.advertiserName is string && data.advertiserName.size() >= 2 && data.advertiserName.size() <= 60 &&
              data.category is string && isValidAdCategory(data.category) &&
              data.headline is string && data.headline.size() >= 3 && data.headline.size() <= 80 &&
              data.description is string && data.description.size() >= 5 && data.description.size() <= 200 &&
-             data.actionUrl is string && data.actionUrl.size() <= 300 &&
+             isValidActionUrl(data.actionUrl) &&
              data.ctaLabel is string && data.ctaLabel.size() >= 2 && data.ctaLabel.size() <= 24 &&
              data.packageTier is string &&
              data.amountPaidInr is int &&
@@ -73,7 +100,7 @@ service cloud.firestore {
              data.merchantCode is string && data.merchantCode.size() <= 12 &&
              data.notePrefix is string && data.notePrefix.size() <= 40 &&
              (!('paytmMid' in data) || (data.paytmMid is string && data.paytmMid.matches('^[A-Za-z0-9_-]{0,40}$'))) &&
-             (!('paytmGatewayUrl' in data) || (data.paytmGatewayUrl is string && data.paytmGatewayUrl.size() <= 200 && (data.paytmGatewayUrl == '' || data.paytmGatewayUrl.matches('^https://[^\\s]+$')))) &&
+             (!('paytmGatewayUrl' in data) || isSafeGatewayUrl(data.paytmGatewayUrl)) &&
              data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -249,12 +276,16 @@ service cloud.firestore {
                          'verificationStatus', 'reviewedByEmail', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidPaymentProof(incoming()) &&
+                       matchesAuthEmail(incoming().userEmail) &&
                        (
                          (
                            incoming().reviewedByEmail == '' &&
                            incoming().verificationStatus == 'PENDING_REVIEW' &&
                            incoming().utrNumber.matches('^[0-9]{12}$') &&
-                           incoming().screenshotBase64.size() >= 100
+                           incoming().screenshotBase64.size() >= 100 &&
+                           !exists(/databases/$(database)/documents/used_utrs/$(incoming().utrNumber)) &&
+                           getAfter(/databases/$(database)/documents/used_utrs/$(incoming().utrNumber)).data.userId == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/used_utrs/$(incoming().utrNumber)).data.proofId == proofId
                          ) ||
                          (
                            isVerifiedFounder() &&
@@ -289,6 +320,10 @@ service cloud.firestore {
                            incoming().verificationStatus == 'PENDING_REVIEW' &&
                            incoming().utrNumber.matches('^[0-9]{12}$') &&
                            incoming().screenshotBase64.size() >= 100 &&
+                           (
+                             !exists(/databases/$(database)/documents/used_utrs/$(incoming().utrNumber)) ||
+                             get(/databases/$(database)/documents/used_utrs/$(incoming().utrNumber)).data.proofId == proofId
+                           ) &&
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'utrNumber', 'screenshotBase64', 'proofNote', 'paymentApp',
                              'verificationStatus', 'updatedAt'
@@ -300,8 +335,259 @@ service cloud.firestore {
                        isValidId(proofId) &&
                        (
                          isVerifiedFounder() ||
-                         (existing().userId == request.auth.uid && existing().verificationStatus == 'PENDING_REVIEW')
+                         (existing().userId == request.auth.uid && existing().verificationStatus in ['PENDING_REVIEW', 'REJECTED'])
                        );
+    }
+
+    function isValidUserAccountProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userProfileId is string && data.userProfileId.matches('^ASI03-[0-9]{8}$') &&
+             matchesAuthEmail(data.email) &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             data.dateOfBirth is string &&
+             data.dateOfBirth.matches('^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$') &&
+             data.birthYear is int &&
+             data.birthYear >= 1900 &&
+             data.birthYear <= request.time.year() - 18 &&
+             data.ageVerified18Plus is bool && data.ageVerified18Plus == true &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /user_profiles/{userId} {
+      allow get: if isSignedIn() &&
+                    isValidId(userId) &&
+                    (request.auth.uid == userId || isVerifiedFounder());
+
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'userProfileId', 'email', 'fullName',
+                         'dateOfBirth', 'birthYear', 'ageVerified18Plus',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userProfileId', 'email', 'fullName',
+                         'dateOfBirth', 'birthYear', 'ageVerified18Plus',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserAccountProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserAccountProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().userProfileId == existing().userProfileId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'email', 'fullName', 'dateOfBirth', 'birthYear',
+                         'ageVerified18Plus', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId;
+    }
+
+    match /used_utrs/{utrNumber} {
+      // Allow single-document duplicate lookup by valid 12-digit UTR; never allow listing all UTRs.
+      allow get: if isSignedIn() && utrNumber.matches('^[0-9]{12}$');
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       utrNumber.matches('^[0-9]{12}$') &&
+                       incoming().keys().hasAll(['utrNumber', 'userId', 'proofId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['utrNumber', 'userId', 'proofId', 'createdAt']) &&
+                       incoming().utrNumber is string &&
+                       incoming().utrNumber == utrNumber &&
+                       incoming().userId is string &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().proofId is string &&
+                       incoming().proofId.size() >= 6 &&
+                       incoming().proofId.size() <= 64 &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       getAfter(/databases/$(database)/documents/payment_proofs/$(incoming().proofId)).data.userId == request.auth.uid &&
+                       getAfter(/databases/$(database)/documents/payment_proofs/$(incoming().proofId)).data.utrNumber == utrNumber;
+
+      allow update: if false;
+      allow delete: if isVerifiedFounder();
+    }
+
+    function isValidAiContentReport(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 120 &&
+             data.sourceScreen is string && data.sourceScreen.size() >= 2 && data.sourceScreen.size() <= 80 &&
+             data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 80 &&
+             data.contentExcerpt is string && data.contentExcerpt.size() >= 1 && data.contentExcerpt.size() <= 500 &&
+             data.details is string && data.details.size() <= 500 &&
+             data.status is string && data.status in ['OPEN', 'REVIEWED', 'RESOLVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /ai_content_reports/{reportId} {
+      allow get: if isSignedIn() &&
+                    isValidId(reportId) &&
+                    (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow create: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'userEmail', 'sourceScreen', 'reason',
+                         'contentExcerpt', 'details', 'status', 'createdAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userEmail', 'sourceScreen', 'reason',
+                         'contentExcerpt', 'details', 'status', 'createdAt'
+                       ]) &&
+                       incoming().status == 'OPEN' &&
+                       matchesAuthEmail(incoming().userEmail) &&
+                       isValidAiContentReport(incoming());
+
+      allow update: if isVerifiedFounder() &&
+                       isValidId(reportId) &&
+                       isValidAiContentReport(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      allow delete: if isSignedIn() &&
+                       isValidId(reportId) &&
+                       (existing().userId == request.auth.uid || isVerifiedFounder());
+    }
+
+    function pad2(n) {
+      return n < 10 ? ('0' + string(n)) : string(n);
+    }
+
+    function dateKeyFromTs(ts) {
+      return string(ts.year()) + '-' + pad2(ts.month()) + '-' + pad2(ts.day());
+    }
+
+    function isWithinServerQuotaDateWindow(dateKey) {
+      return dateKey >= dateKeyFromTs(request.time - duration.value(1, 'd')) &&
+             dateKey <= dateKeyFromTs(request.time + duration.value(1, 'd'));
+    }
+
+    function isValidQuotaDateKey(dateKey) {
+      return dateKey is string &&
+             dateKey.matches('^(19|20)[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$') &&
+             isWithinServerQuotaDateWindow(dateKey);
+    }
+
+    function isValidUserDailyQuota(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             isValidQuotaDateKey(data.dateKey) &&
+             data.chatAndVoiceUsed is int && data.chatAndVoiceUsed >= 0 && data.chatAndVoiceUsed <= 10000 &&
+             data.vipAiLabsUsed is int && data.vipAiLabsUsed >= 0 && data.vipAiLabsUsed <= 10000 &&
+             data.agentAndCodeUsed is int && data.agentAndCodeUsed >= 0 && data.agentAndCodeUsed <= 10000 &&
+             data.imageGenUsed is int && data.imageGenUsed >= 0 && data.imageGenUsed <= 10000 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /user_daily_quotas/{userId} {
+      allow get: if isSignedIn() &&
+                    isValidId(userId) &&
+                    (request.auth.uid == userId || isVerifiedFounder());
+
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'dateKey', 'chatAndVoiceUsed', 'vipAiLabsUsed',
+                         'agentAndCodeUsed', 'imageGenUsed', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'dateKey', 'chatAndVoiceUsed', 'vipAiLabsUsed',
+                         'agentAndCodeUsed', 'imageGenUsed', 'updatedAt'
+                       ]) &&
+                       isValidUserDailyQuota(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserDailyQuota(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().dateKey >= existing().dateKey &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'dateKey', 'chatAndVoiceUsed', 'vipAiLabsUsed',
+                         'agentAndCodeUsed', 'imageGenUsed', 'updatedAt'
+                       ]) &&
+                       (
+                         incoming().dateKey > existing().dateKey ||
+                         (
+                           incoming().chatAndVoiceUsed >= existing().chatAndVoiceUsed &&
+                           incoming().vipAiLabsUsed >= existing().vipAiLabsUsed &&
+                           incoming().agentAndCodeUsed >= existing().agentAndCodeUsed &&
+                           incoming().imageGenUsed >= existing().imageGenUsed
+                         )
+                       );
+
+      allow delete: if false;
+    }
+
+    function isValidUserVipTrials(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.creatorProUsed is int && data.creatorProUsed >= 0 && data.creatorProUsed <= 10 &&
+             data.agentProUsed is int && data.agentProUsed >= 0 && data.agentProUsed <= 10 &&
+             data.sovereignVipUsed is int && data.sovereignVipUsed >= 0 && data.sovereignVipUsed <= 10 &&
+             data.videoImageGenUsed is int && data.videoImageGenUsed >= 0 && data.videoImageGenUsed <= 10 &&
+             data.graphicDesignUsed is int && data.graphicDesignUsed >= 0 && data.graphicDesignUsed <= 10 &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /user_vip_trials/{userId} {
+      allow get: if isSignedIn() &&
+                    isValidId(userId) &&
+                    (request.auth.uid == userId || isVerifiedFounder());
+
+      allow list: if isSignedIn() &&
+                     (existing().userId == request.auth.uid || isVerifiedFounder());
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'creatorProUsed', 'agentProUsed', 'sovereignVipUsed',
+                         'videoImageGenUsed', 'graphicDesignUsed', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'creatorProUsed', 'agentProUsed', 'sovereignVipUsed',
+                         'videoImageGenUsed', 'graphicDesignUsed', 'updatedAt'
+                       ]) &&
+                       isValidUserVipTrials(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserVipTrials(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'creatorProUsed', 'agentProUsed', 'sovereignVipUsed',
+                         'videoImageGenUsed', 'graphicDesignUsed', 'updatedAt'
+                       ]) &&
+                       incoming().creatorProUsed >= existing().creatorProUsed &&
+                       incoming().agentProUsed >= existing().agentProUsed &&
+                       incoming().sovereignVipUsed >= existing().sovereignVipUsed &&
+                       incoming().videoImageGenUsed >= existing().videoImageGenUsed &&
+                       incoming().graphicDesignUsed >= existing().graphicDesignUsed;
+
+      allow delete: if false;
     }
   }
 }

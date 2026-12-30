@@ -422,6 +422,7 @@ fun PlanetaryGlobeDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
 @Composable
 fun NeuralBciDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var band by remember { mutableStateOf("40Hz Gamma Peak") }
     var focusSecondsLeft by remember { mutableIntStateOf(0) }
     var isTimerRunning by remember { mutableStateOf(false) }
@@ -452,6 +453,14 @@ fun NeuralBciDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
         accent = CyberPurple,
         onDismiss = onDismiss
     ) {
+        DailyQuotaCompactStrip(
+            status = quotaState.chatAndVoice,
+            tier = quotaState.tier,
+            onUpgradeClick = {
+                onDismiss()
+                viewModel.toggleSubscriptionDialog(true)
+            }
+        )
         Box(Modifier.fillMaxWidth().height(85.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF040D18)).border(1.dp, CyberPurple.copy(alpha = 0.6f), RoundedCornerShape(12.dp))) {
             Canvas(Modifier.fillMaxSize()) {
                 val path = Path()
@@ -534,6 +543,7 @@ fun NeuralBciDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
 fun SupremacyMatrixDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var qkdKey by remember { mutableStateOf("") }
     var benchmarkResult by remember { mutableStateOf<String?>(null) }
     var isBenchmarking by remember { mutableStateOf(false) }
@@ -549,6 +559,14 @@ fun SupremacyMatrixDialog(viewModel: AsiViewModel, onDismiss: () -> Unit) {
         accent = CyberCyan,
         onDismiss = onDismiss
     ) {
+        DailyQuotaCompactStrip(
+            status = quotaState.vipAiLabs,
+            tier = quotaState.tier,
+            onUpgradeClick = {
+                onDismiss()
+                viewModel.toggleSubscriptionDialog(true)
+            }
+        )
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF071B2E)).padding(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("SECURE RANDOM 128-BIT SESSION KEY:", color = CyberYellow, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)

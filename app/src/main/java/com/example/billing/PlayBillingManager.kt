@@ -16,7 +16,9 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.example.data.AdPackageTier
+import com.example.data.PaymentProof
 import com.example.data.SubscriptionTier
+import com.example.util.MonotonicTimeGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,6 +59,40 @@ data class BillingUiState(
     val verifiedAdPayment: VerifiedAdPayment? = null
 )
 
+internal object PlayBillingEntitlementCache {
+    fun resolveCachedTier(
+        savedTier: SubscriptionTier,
+        syncEpochMs: Long,
+        purchaseTimeMs: Long,
+        effectiveNowMs: Long
+    ): SubscriptionTier {
+        if (savedTier == SubscriptionTier.FREE) return SubscriptionTier.FREE
+        if (!savedTier.isSubscription) return savedTier
+        if (syncEpochMs <= 0L) return SubscriptionTier.FREE
+        val elapsedSinceSync = effectiveNowMs - syncEpochMs
+        if (elapsedSinceSync < 0L || elapsedSinceSync >= PaymentProof.VALIDITY_MILLIS) {
+            return SubscriptionTier.FREE
+        }
+        if (purchaseTimeMs > 0L && (effectiveNowMs - purchaseTimeMs) >= PaymentProof.VALIDITY_MILLIS) {
+            return SubscriptionTier.FREE
+        }
+        return savedTier
+    }
+
+    fun isPlayPurchaseActive(
+        tier: SubscriptionTier,
+        isAutoRenewing: Boolean,
+        purchaseTimeMs: Long,
+        effectiveNowMs: Long
+    ): Boolean {
+        if (!tier.isSubscription) return true
+        if (isAutoRenewing) return true
+        if (purchaseTimeMs <= 0L) return true
+        val elapsed = effectiveNowMs - purchaseTimeMs
+        return elapsed in 0L until PaymentProof.VALIDITY_MILLIS
+    }
+}
+
 class PlayBillingManager(
     context: Context,
     private val scope: CoroutineScope
@@ -67,6 +103,8 @@ class PlayBillingManager(
         private const val KEY_ORDER_ID = "verified_order_id"
         private const val KEY_PRODUCT_ID = "verified_product_id"
         private const val KEY_LAST_SYNC = "last_sync"
+        private const val KEY_SYNC_EPOCH_MS = "last_sync_epoch_ms"
+        private const val KEY_PURCHASE_TIME_MS = "purchase_time_ms"
     }
 
     private val appContext = context.applicationContext
@@ -95,14 +133,67 @@ class PlayBillingManager(
 
     private fun loadInitialState(): BillingUiState {
         val savedTierName = prefs.getString(KEY_VERIFIED_TIER, SubscriptionTier.FREE.name)
-        val savedTier = SubscriptionTier.entries.firstOrNull { it.name == savedTierName }
+        val rawSavedTier = SubscriptionTier.entries.firstOrNull { it.name == savedTierName }
             ?: SubscriptionTier.FREE
+        val effectiveNowMs = MonotonicTimeGuard.getEffectiveNowMillis(appContext)
+        val syncEpochMs = prefs.getLong(KEY_SYNC_EPOCH_MS, 0L)
+        val purchaseTimeMs = prefs.getLong(KEY_PURCHASE_TIME_MS, 0L)
+        val validTier = PlayBillingEntitlementCache.resolveCachedTier(
+            savedTier = rawSavedTier,
+            syncEpochMs = syncEpochMs,
+            purchaseTimeMs = purchaseTimeMs,
+            effectiveNowMs = effectiveNowMs
+        )
+        if (rawSavedTier != SubscriptionTier.FREE && validTier == SubscriptionTier.FREE) {
+            clearCachedEntitlementPrefs()
+            return BillingUiState(
+                entitledTier = SubscriptionTier.FREE,
+                activeOrderId = null,
+                activeProductId = null,
+                lastSyncTimestamp = prefs.getString(KEY_LAST_SYNC, null)
+            )
+        }
         return BillingUiState(
-            entitledTier = savedTier,
+            entitledTier = validTier,
             activeOrderId = prefs.getString(KEY_ORDER_ID, null),
             activeProductId = prefs.getString(KEY_PRODUCT_ID, null),
             lastSyncTimestamp = prefs.getString(KEY_LAST_SYNC, null)
         )
+    }
+
+    private fun clearCachedEntitlementPrefs() {
+        prefs.edit()
+            .putString(KEY_VERIFIED_TIER, SubscriptionTier.FREE.name)
+            .remove(KEY_ORDER_ID)
+            .remove(KEY_PRODUCT_ID)
+            .remove(KEY_SYNC_EPOCH_MS)
+            .remove(KEY_PURCHASE_TIME_MS)
+            .apply()
+    }
+
+    private fun expireStaleCacheIfNeeded() {
+        val current = _uiState.value.entitledTier
+        if (current == SubscriptionTier.FREE || !current.isSubscription) return
+        val effectiveNowMs = MonotonicTimeGuard.getEffectiveNowMillis(appContext)
+        val syncEpochMs = prefs.getLong(KEY_SYNC_EPOCH_MS, 0L)
+        val purchaseTimeMs = prefs.getLong(KEY_PURCHASE_TIME_MS, 0L)
+        val resolved = PlayBillingEntitlementCache.resolveCachedTier(
+            savedTier = current,
+            syncEpochMs = syncEpochMs,
+            purchaseTimeMs = purchaseTimeMs,
+            effectiveNowMs = effectiveNowMs
+        )
+        if (resolved == SubscriptionTier.FREE) {
+            clearCachedEntitlementPrefs()
+            _uiState.update {
+                it.copy(
+                    entitledTier = SubscriptionTier.FREE,
+                    activeOrderId = null,
+                    activeProductId = null,
+                    lastEventMessage = "28-day Play subscription validity expired. Renew to re-unlock VIP tools."
+                )
+            }
+        }
     }
 
     fun connectAndSync() {
@@ -159,6 +250,7 @@ class PlayBillingManager(
     }
 
     fun refreshPurchases() {
+        expireStaleCacheIfNeeded()
         if (!billingClient.isReady) {
             connectAndSync()
             return
@@ -364,9 +456,11 @@ class PlayBillingManager(
     }
 
     private fun evaluateActivePurchases(purchases: List<Purchase>, isRestore: Boolean) {
+        val effectiveNowMs = MonotonicTimeGuard.getEffectiveNowMillis(appContext)
         var highestTier = SubscriptionTier.FREE
         var highestOrderId: String? = null
         var highestProductId: String? = null
+        var highestPurchaseTimeMs = 0L
         var hasPending = false
 
         for (purchase in purchases) {
@@ -382,10 +476,19 @@ class PlayBillingManager(
                         }
                         for (productId in purchase.products) {
                             val matchedTier = SubscriptionTier.entries.firstOrNull { it.productId == productId }
-                            if (matchedTier != null && matchedTier.rank > highestTier.rank) {
+                            if (matchedTier != null &&
+                                matchedTier.rank > highestTier.rank &&
+                                PlayBillingEntitlementCache.isPlayPurchaseActive(
+                                    tier = matchedTier,
+                                    isAutoRenewing = purchase.isAutoRenewing,
+                                    purchaseTimeMs = purchase.purchaseTime,
+                                    effectiveNowMs = effectiveNowMs
+                                )
+                            ) {
                                 highestTier = matchedTier
                                 highestOrderId = purchase.orderId
                                 highestProductId = productId
+                                highestPurchaseTimeMs = purchase.purchaseTime
                             }
                         }
                     }
@@ -397,12 +500,14 @@ class PlayBillingManager(
             }
         }
 
-        val now = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date())
+        val now = SimpleDateFormat("dd MMM, HH:mm", Locale.getDefault()).format(Date(effectiveNowMs))
         prefs.edit()
             .putString(KEY_VERIFIED_TIER, highestTier.name)
             .putString(KEY_ORDER_ID, highestOrderId)
             .putString(KEY_PRODUCT_ID, highestProductId)
             .putString(KEY_LAST_SYNC, now)
+            .putLong(KEY_SYNC_EPOCH_MS, if (highestTier != SubscriptionTier.FREE) effectiveNowMs else 0L)
+            .putLong(KEY_PURCHASE_TIME_MS, if (highestTier != SubscriptionTier.FREE) highestPurchaseTimeMs else 0L)
             .apply()
 
         val message = when {

@@ -84,7 +84,7 @@ enum class SubscriptionTier(
         title = "Citizen Free",
         priceDisplay = "₹0",
         period = "Forever",
-        description = "Core Photo/Video Studio • 15 Chat/Voice, 5 AI Studio, 2 AI Images & 1 Agent/day",
+        description = "Core Photo/Video Studio • 40 Chat/Voice AI, 5 AI Studio, 4 AI Images & 3 Agent/day + 3-4 VIP Tests",
         productId = null,
         isSubscription = false,
         rank = 0
@@ -93,7 +93,7 @@ enum class SubscriptionTier(
         title = "Creator Pro",
         priceDisplay = "₹299",
         period = "28 days (1 month)",
-        description = "Cinematic Photo+Video Editor, Reels AI & Vault • 50 Chat, 25 AI Studios, 4 AI Images & 3 Agent/day",
+        description = "Cinematic Photo+Video Editor, Reels AI & Vault • 150 Chat/Voice, 25 AI Studios, 6 AI Images & 5 Agent/day",
         productId = "creator_pro_monthly",
         isSubscription = true,
         rank = 1
@@ -102,7 +102,7 @@ enum class SubscriptionTier(
         title = "AI Agent Pro",
         priceDisplay = "₹599",
         period = "28 days (1 month)",
-        description = "03 AI Coding + Autonomous Work Agent • 90 Chat, 45 AI Studios, 6 AI Images & 20 Agent/Code/day",
+        description = "03 AI Coding + Autonomous Work Agent • 250 Chat/Voice, 45 AI Studios, 8 AI Images & 20 Agent/Code/day",
         productId = "agent_pro_monthly",
         isSubscription = true,
         rank = 2
@@ -111,7 +111,7 @@ enum class SubscriptionTier(
         title = "Master Sovereign VIP",
         priceDisplay = "₹999",
         period = "28 days (1 month)",
-        description = "All Master Tools & Labs • 120 Chat, 60 AI Studios, 35 Agent/Code & 8 AI Images/day",
+        description = "All Master Tools & Labs • 400 Chat/Voice, 60 AI Studios, 35 Agent/Code & 10 AI Images/day",
         productId = "sovereign_vip_monthly",
         isSubscription = true,
         rank = 3
@@ -120,7 +120,7 @@ enum class SubscriptionTier(
         title = "Lifetime Sovereign VIP",
         priceDisplay = "₹2,499",
         period = "one-time",
-        description = "Permanent VIP across all 47 factories • 150 Chat, 80 AI Studios, 45 Agent & 10 AI Images/day",
+        description = "Permanent VIP across all 47 factories • 600 Chat/Voice, 80 AI Studios, 45 Agent & 12 AI Images/day",
         productId = "lifetime_vip_unlock",
         isSubscription = false,
         rank = 4

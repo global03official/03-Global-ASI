@@ -16,6 +16,7 @@ import com.example.ai.VoiceAiStreamEvent
 import com.example.billing.BillingUiState
 import com.example.billing.PlayBillingManager
 import com.example.components.photostudio.PhotoStudioTool
+import com.example.components.videostudio.VideoClipItem
 import com.example.components.videostudio.VideoStudioTool
 import com.example.data.*
 import com.example.engine.AiAgentEngine
@@ -95,6 +96,13 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeStudioModal = MutableStateFlow<FactoryItem?>(null)
     val activeStudioModal: StateFlow<FactoryItem?> = _activeStudioModal.asStateFlow()
 
+    private val _pendingVipUnlockSpec = MutableStateFlow<MasterToolPricingSpec?>(null)
+    val pendingVipUnlockSpec: StateFlow<MasterToolPricingSpec?> = _pendingVipUnlockSpec.asStateFlow()
+    private var pendingVipUnlockAction: (() -> Unit)? = null
+
+    private val _catalogAuditReport = MutableStateFlow<CatalogAuditReport?>(null)
+    val catalogAuditReport: StateFlow<CatalogAuditReport?> = _catalogAuditReport.asStateFlow()
+
     // Pinned / Favorite Factories (persisted locally at zero cost)
     private val pinnedPrefs = application.getSharedPreferences("asi_pinned_factories_v1", android.content.Context.MODE_PRIVATE)
     private val defaultPinnedIds = setOf(
@@ -115,10 +123,17 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     private val dailyQuotaPrefs = application.getSharedPreferences("asi_daily_quota_v1", android.content.Context.MODE_PRIVATE)
     private val dailyQuotaTracker = DailyQuotaTracker(
         store = SharedPreferencesDailyQuotaStore(dailyQuotaPrefs),
-        legacyAgentPrefs = agentQuotaPrefs
+        legacyAgentPrefs = agentQuotaPrefs,
+        dateProvider = {
+            val nowMs = com.example.util.MonotonicTimeGuard.getEffectiveNowMillis(application)
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+        }
     )
     private var syncedFounderStatus = false
     private var syncedProToolKeys: Set<String> = emptySet()
+    private var boundQuotaUserId: String? = null
+    private var boundQuotaRepository: UserDailyQuotaRepository? = null
+    private var quotaObserverJob: Job? = null
 
     private val _dailyQuotaState = MutableStateFlow(
         dailyQuotaTracker.snapshot(
@@ -135,6 +150,102 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     private val _remainingFreeAgentTasksToday = MutableStateFlow(_dailyQuotaState.value.agentAndCode.remainingToday)
     val remainingFreeAgentTasksToday: StateFlow<Int> = _remainingFreeAgentTasksToday.asStateFlow()
 
+    // Persistent Free Trial Tracker (3-4 free testing runs per VIP plan / standalone Pro pass)
+    private val freeTrialPrefs = application.getSharedPreferences("asi_vip_trial_v1", android.content.Context.MODE_PRIVATE)
+    private val freeTrialTracker = FreeTrialTracker(SharedPreferencesFreeTrialStore(freeTrialPrefs))
+    private val _freeTrialRemaining = MutableStateFlow(freeTrialTracker.snapshotRemainingMap())
+    val freeTrialRemaining: StateFlow<Map<String, Int>> = _freeTrialRemaining.asStateFlow()
+
+    // Temporary in-memory single-session unlock grants for tools currently being tested on a free trial
+    private val _activeTrialToolIds = MutableStateFlow<Set<String>>(emptySet())
+    val activeTrialToolIds: StateFlow<Set<String>> = _activeTrialToolIds.asStateFlow()
+
+    private var boundTrialUserId: String? = null
+    private var boundTrialRepository: UserVipTrialRepository? = null
+    private var trialObserverJob: Job? = null
+
+    fun bindSignedInTrialUser(userId: String?, repository: UserVipTrialRepository?) {
+        val cleanUid = userId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanUid == null || repository == null) {
+            trialObserverJob?.cancel()
+            trialObserverJob = null
+            boundTrialUserId = null
+            boundTrialRepository = null
+            return
+        }
+        if (boundTrialUserId == cleanUid && boundTrialRepository != null && trialObserverJob?.isActive == true) {
+            return
+        }
+
+        trialObserverJob?.cancel()
+        boundTrialUserId = cleanUid
+        boundTrialRepository = repository
+
+        trialObserverJob = viewModelScope.launch {
+            repository.observeOwnTrials(cleanUid).collect { remoteRecord ->
+                if (remoteRecord != null) {
+                    val remoteUsed = remoteRecord.toUsedMap()
+                    val changed = freeTrialTracker.mergeRemoteUsedCounts(remoteUsed)
+                    if (changed) {
+                        _freeTrialRemaining.value = freeTrialTracker.snapshotRemainingMap()
+                    }
+                    val localUsed = freeTrialTracker.currentUsedMap()
+                    val localAhead = localUsed.any { (key, count) -> count > (remoteUsed[key] ?: 0) }
+                    if (localAhead) {
+                        repository.syncMaxUsed(cleanUid, localUsed)
+                    }
+                } else {
+                    val localUsed = freeTrialTracker.currentUsedMap()
+                    if (localUsed.values.any { it > 0 }) {
+                        repository.syncMaxUsed(cleanUid, localUsed)
+                    }
+                }
+            }
+        }
+    }
+
+    fun remainingTrialsFor(spec: MasterToolPricingSpec): Int {
+        val key = FreeTrialPolicy.trialKeyForSpec(spec)
+        return _freeTrialRemaining.value[key] ?: freeTrialTracker.remainingFor(key)
+    }
+
+    fun maxTrialsFor(spec: MasterToolPricingSpec): Int =
+        FreeTrialPolicy.maxTrialsForSpec(spec)
+
+    fun consumeTrialFor(spec: MasterToolPricingSpec): FreeTrialConsumeResult {
+        val key = FreeTrialPolicy.trialKeyForSpec(spec)
+        val result = freeTrialTracker.consume(
+            trialKey = key,
+            planLabel = FreeTrialPolicy.labelForKey(key)
+        )
+        _freeTrialRemaining.value = freeTrialTracker.snapshotRemainingMap()
+        if (result.allowed) {
+            val uid = boundTrialUserId
+            val repo = boundTrialRepository
+            if (!uid.isNullOrBlank() && repo != null) {
+                val localUsed = freeTrialTracker.currentUsedMap()
+                viewModelScope.launch {
+                    repo.syncMaxUsed(uid, localUsed)
+                }
+            }
+        }
+        return result
+    }
+
+    fun grantSessionTrial(toolId: String) {
+        val next = _activeTrialToolIds.value.toMutableSet()
+        next.add(toolId)
+        if (toolId == "truthlens_lie") next.add("truthlens_pro")
+        _activeTrialToolIds.value = next
+    }
+
+    fun clearSessionTrial(toolId: String) {
+        val next = _activeTrialToolIds.value.toMutableSet()
+        next.remove(toolId)
+        if (toolId == "truthlens_pro") next.remove("truthlens_lie")
+        _activeTrialToolIds.value = next
+    }
+
     private fun refreshDailyQuotaSnapshot() {
         val snap = dailyQuotaTracker.snapshot(
             tier = _currentSubscriptionTier.value,
@@ -143,6 +254,51 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         )
         _dailyQuotaState.value = snap
         _remainingFreeAgentTasksToday.value = snap.agentAndCode.remainingToday
+    }
+
+    fun bindSignedInQuotaUser(userId: String?, repository: UserDailyQuotaRepository?) {
+        val cleanUid = userId?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanUid == null || repository == null) {
+            quotaObserverJob?.cancel()
+            quotaObserverJob = null
+            boundQuotaUserId = null
+            boundQuotaRepository = null
+            return
+        }
+        if (boundQuotaUserId == cleanUid && boundQuotaRepository != null && quotaObserverJob?.isActive == true) {
+            return
+        }
+
+        quotaObserverJob?.cancel()
+        boundQuotaUserId = cleanUid
+        boundQuotaRepository = repository
+
+        quotaObserverJob = viewModelScope.launch {
+            repository.observeOwnQuota(cleanUid).collect { remoteRecord ->
+                if (remoteRecord != null) {
+                    val changed = dailyQuotaTracker.mergeRemoteCounts(
+                        remoteDateKey = remoteRecord.dateKey,
+                        remoteCounts = remoteRecord.toCountsMap()
+                    )
+                    if (changed) {
+                        refreshDailyQuotaSnapshot()
+                    }
+                    // If local had already recorded higher usage (e.g., before sign-in), push back to cloud
+                    val (localDate, localCounts) = dailyQuotaTracker.currentDateAndCounts()
+                    val remoteCounts = remoteRecord.toCountsMap()
+                    val localAhead = localDate > remoteRecord.dateKey ||
+                        (localDate == remoteRecord.dateKey && localCounts.any { (b, v) -> v > (remoteCounts[b] ?: 0) })
+                    if (localAhead) {
+                        repository.syncMaxCounts(cleanUid, localDate, localCounts)
+                    }
+                } else {
+                    val (localDate, localCounts) = dailyQuotaTracker.currentDateAndCounts()
+                    if (localCounts.values.any { it > 0 }) {
+                        repository.syncMaxCounts(cleanUid, localDate, localCounts)
+                    }
+                }
+            }
+        }
     }
 
     fun syncEntitlementContext(isVerifiedFounder: Boolean, unlockedProToolKeys: Set<String>) {
@@ -158,6 +314,23 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun tryConsumeAiQuota(bucket: DailyQuotaBucket): DailyQuotaConsumeResult {
+        if (!com.example.ai.AiAuthGate.isSignedInNonAnonymous()) {
+            val status = dailyQuotaTracker.snapshot(
+                tier = _currentSubscriptionTier.value,
+                unlockedProToolKeys = syncedProToolKeys,
+                isVerifiedFounder = syncedFounderStatus
+            ).statusFor(bucket)
+            val msg = "03 AI use karne ke liye Google Sign-In zaroori hai. Please Settings se Google login karein."
+            _quotaLimitAlert.value = msg
+            return DailyQuotaConsumeResult(
+                allowed = false,
+                bucket = bucket,
+                usedAfter = status.usedToday,
+                dailyLimit = status.dailyLimit,
+                remainingAfter = status.remainingToday,
+                message = msg
+            )
+        }
         val result = dailyQuotaTracker.tryConsume(
             bucket = bucket,
             tier = _currentSubscriptionTier.value,
@@ -167,6 +340,19 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         refreshDailyQuotaSnapshot()
         if (!result.allowed) {
             _quotaLimitAlert.value = result.message
+        } else {
+            val uid = boundQuotaUserId
+            val repo = boundQuotaRepository
+            if (uid != null && repo != null) {
+                val (dateKey, counts) = dailyQuotaTracker.currentDateAndCounts()
+                viewModelScope.launch {
+                    repo.syncMaxCounts(uid, dateKey, counts).onSuccess { remoteSynced ->
+                        if (dailyQuotaTracker.mergeRemoteCounts(remoteSynced.dateKey, remoteSynced.toCountsMap())) {
+                            refreshDailyQuotaSnapshot()
+                        }
+                    }
+                }
+            }
         }
         return result
     }
@@ -231,6 +417,9 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _initialVideoTool = MutableStateFlow<VideoStudioTool?>(null)
     val initialVideoTool: StateFlow<VideoStudioTool?> = _initialVideoTool.asStateFlow()
+
+    private val _pendingVideoClip = MutableStateFlow<VideoClipItem?>(null)
+    val pendingVideoClip: StateFlow<VideoClipItem?> = _pendingVideoClip.asStateFlow()
 
     private val _showOptionsHubDialog = MutableStateFlow(false)
     val showOptionsHubDialog: StateFlow<Boolean> = _showOptionsHubDialog.asStateFlow()
@@ -297,6 +486,14 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isScreenShieldEnabled = MutableStateFlow(securityPrefs.getBoolean("screen_shield_secure", true))
     val isScreenShieldEnabled: StateFlow<Boolean> = _isScreenShieldEnabled.asStateFlow()
+
+    // Engine toggles persisted across sessions
+    private val enginePrefs = application.getSharedPreferences("asi_engine_prefs_v1", android.content.Context.MODE_PRIVATE)
+    private val _isHybridCloudEnabled = MutableStateFlow(enginePrefs.getBoolean("hybrid_cloud_enabled", true))
+    val isHybridCloudEnabled: StateFlow<Boolean> = _isHybridCloudEnabled.asStateFlow()
+
+    private val _isRecursiveOptEnabled = MutableStateFlow(enginePrefs.getBoolean("recursive_opt_enabled", true))
+    val isRecursiveOptEnabled: StateFlow<Boolean> = _isRecursiveOptEnabled.asStateFlow()
 
     private val _currentSubscriptionTier = MutableStateFlow(playBillingManager.uiState.value.entitledTier)
     val currentSubscriptionTier: StateFlow<SubscriptionTier> = _currentSubscriptionTier.asStateFlow()
@@ -394,20 +591,23 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
             _matrixOutput.value = "Running $mode ($cat) via 03 Gemini Engine..."
             voiceAssistant.vibrate(40)
             val startMs = System.currentTimeMillis()
+            val recursiveHint = if (_isRecursiveOptEnabled.value) {
+                " Apply recursive self-verification across assumptions and edge cases."
+            } else ""
             val systemPrompt = when (mode) {
                 AsiEngineMode.FLASH ->
-                    "You are 03 ASI Matrix in FLASH mode ($cat). Deliver a crisp, structured 3-part first-principles breakdown: (1) Root Cause / Axioms, (2) Constraints & Edge Cases, (3) Practical Optimized Solution."
+                    "You are 03 ASI Matrix in FLASH mode ($cat). Deliver a crisp, structured 3-part first-principles breakdown: (1) Root Cause / Axioms, (2) Constraints & Edge Cases, (3) Practical Optimized Solution.$recursiveHint"
                 AsiEngineMode.DEEPTHINK ->
-                    "You are 03 ASI Matrix in DEEPTHINK mode ($cat). Perform rigorous mathematical/causal step-by-step reasoning, verify invariants, state trade-offs explicitly, and deliver a high-precision engineering solution."
+                    "You are 03 ASI Matrix in DEEPTHINK mode ($cat). Perform rigorous mathematical/causal step-by-step reasoning, verify invariants, state trade-offs explicitly, and deliver a high-precision engineering solution.$recursiveHint"
                 AsiEngineMode.PRIME ->
-                    "You are 03 Sovereign Prime Multi-Domain Matrix ($cat). Synthesize architecture, quantitative estimates, failure modes, and a complete action roadmap."
+                    "You are 03 Sovereign Prime Multi-Domain Matrix ($cat). Synthesize architecture, quantitative estimates, failure modes, and a complete action roadmap.$recursiveHint"
             }
             try {
                 var finalOut = ""
                 GeminiMultiTaskEngine.streamText(
                     systemInstruction = systemPrompt,
                     prompt = "Category: $cat\nProblem / Dilemma:\n$p",
-                    preferFastLite = mode == AsiEngineMode.FLASH,
+                    preferFastLite = mode == AsiEngineMode.FLASH || !_isHybridCloudEnabled.value,
                     maxTokens = 3072
                 ).collect { full ->
                     finalOut = full
@@ -577,20 +777,78 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
+    fun isToolUnlocked(toolId: String): Boolean =
+        MasterToolAccessPolicy.isToolUnlocked(
+            toolId = toolId,
+            currentTier = _currentSubscriptionTier.value,
+            unlockedProToolKeys = syncedProToolKeys,
+            isVerifiedFounder = syncedFounderStatus
+        )
+
+    private fun openDialogWithVipGate(toolId: String, openAction: () -> Unit) {
+        if (isToolUnlocked(toolId) || toolId in _activeTrialToolIds.value) {
+            openAction()
+            return
+        }
+        val spec = MasterToolAccessPolicy.specForTool(toolId)
+        if (spec != null) {
+            pendingVipUnlockAction = openAction
+            _pendingVipUnlockSpec.value = spec
+        } else {
+            openAction()
+        }
+    }
+
     fun openStudioModal(factory: FactoryItem) {
         voiceAssistant.vibrate(35)
+        if (!isToolUnlocked(factory.id) && factory.id !in _activeTrialToolIds.value) {
+            val spec = MasterToolAccessPolicy.specForTool(factory.id)
+            if (spec != null) {
+                pendingVipUnlockAction = { openStudioModalInternal(factory) }
+                _pendingVipUnlockSpec.value = spec
+                return
+            }
+        }
+        openStudioModalInternal(factory)
+    }
+
+    private fun openStudioModalInternal(factory: FactoryItem) {
         when (factory.id) {
             "photo_studio" -> _showPhotoEditorDialog.value = true
             "video_studio" -> _showVideoEditorDialog.value = true
             "voice_cloning", "live_conversational_voice" -> setTab(NavigationTab.VOICE_03_AI)
             "multi_agent_war_room" -> _showWarRoomDialog.value = true
-            "satellite_constellation" -> _showSatelliteDialog.value = true
-            "bci_telepathy" -> _showNeuralBciDialog.value = true
             "truthlens_lie", "truthlens_pro" -> _showNeuralVisionDialog.value = true
             "recursive_reasoner" -> launchBotWithPreset("Apply 03 Recursive Reasoner first-principles logic to solve:")
-            "biometric_vault" -> _showBiometricVaultDialog.value = true
+            // Legacy modal aliases (still enforced via VIP gate)
+            "satellite_constellation" -> openDialogWithVipGate("satellite_defense_grid") { _showSatelliteDialog.value = true }
+            "bci_telepathy" -> openDialogWithVipGate("quantum_bci_mind_uplink") { _showNeuralBciDialog.value = true }
+            "biometric_vault" -> openDialogWithVipGate("encrypted_secret_vault") { _showBiometricVaultDialog.value = true }
             else -> _activeStudioModal.value = factory
         }
+    }
+
+    fun completeVipUnlockDialog() {
+        val action = pendingVipUnlockAction
+        _pendingVipUnlockSpec.value = null
+        pendingVipUnlockAction = null
+        action?.invoke()
+    }
+
+    fun dismissVipUnlockDialog() {
+        _pendingVipUnlockSpec.value = null
+        pendingVipUnlockAction = null
+    }
+
+    fun runCatalogSelfAudit(): CatalogAuditReport {
+        voiceAssistant.vibrate(30)
+        val report = CatalogSelfAuditEngine.runAudit(checkRuntimePlatform = true)
+        _catalogAuditReport.value = report
+        return report
+    }
+
+    fun dismissCatalogAuditReport() {
+        _catalogAuditReport.value = null
     }
 
     fun openFactoryById(factoryId: String) {
@@ -645,18 +903,42 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         pinnedPrefs.edit().putStringSet("pinned_ids", HashSet(immutable)).apply()
     }
 
-    // Dialog toggles
+    // Dialog toggles (VIP-gated tools check entitlement across all Orb/Hub/Shortcut entry points)
     fun toggleTelemetryDialog(show: Boolean) { _showTelemetryDialog.value = show }
     fun toggleCeoDialog(show: Boolean) { _showCeoDialog.value = show }
-    fun toggleNeuralVisionDialog(show: Boolean) { _showNeuralVisionDialog.value = show }
-    fun toggleSatelliteDialog(show: Boolean) { _showSatelliteDialog.value = show }
-    fun toggleNeuralBciDialog(show: Boolean) { _showNeuralBciDialog.value = show }
-    fun toggleWarRoomDialog(show: Boolean) { _showWarRoomDialog.value = show }
-    fun toggleMissionDispatcherDialog(show: Boolean) { _showMissionDispatcherDialog.value = show }
+    fun toggleNeuralVisionDialog(show: Boolean) {
+        if (!show) _showNeuralVisionDialog.value = false
+        else openDialogWithVipGate("truthlens_pro") { _showNeuralVisionDialog.value = true }
+    }
+    fun toggleSatelliteDialog(show: Boolean) {
+        if (!show) _showSatelliteDialog.value = false
+        else openDialogWithVipGate("satellite_defense_grid") { _showSatelliteDialog.value = true }
+    }
+    fun toggleNeuralBciDialog(show: Boolean) {
+        if (!show) _showNeuralBciDialog.value = false
+        else openDialogWithVipGate("quantum_bci_mind_uplink") { _showNeuralBciDialog.value = true }
+    }
+    fun toggleWarRoomDialog(show: Boolean) {
+        if (!show) _showWarRoomDialog.value = false
+        else openDialogWithVipGate("multi_agent_war_room") { _showWarRoomDialog.value = true }
+    }
+    fun toggleMissionDispatcherDialog(show: Boolean) {
+        if (!show) _showMissionDispatcherDialog.value = false
+        else openDialogWithVipGate(MasterToolAccessPolicy.TOOL_ID_AI_WORK_AGENT) { _showMissionDispatcherDialog.value = true }
+    }
     fun toggleSoundSynthesizerDialog(show: Boolean) { _showSoundSynthesizerDialog.value = show }
-    fun toggleGlobeDialog(show: Boolean) { _showGlobeDialog.value = show }
-    fun toggleSupremacyMatrixDialog(show: Boolean) { _showSupremacyMatrixDialog.value = show }
-    fun toggleBiometricVaultDialog(show: Boolean) { _showBiometricVaultDialog.value = show }
+    fun toggleGlobeDialog(show: Boolean) {
+        if (!show) _showGlobeDialog.value = false
+        else openDialogWithVipGate("climate_geoengineering_radar") { _showGlobeDialog.value = true }
+    }
+    fun toggleSupremacyMatrixDialog(show: Boolean) {
+        if (!show) _showSupremacyMatrixDialog.value = false
+        else openDialogWithVipGate("quantum_intelligence") { _showSupremacyMatrixDialog.value = true }
+    }
+    fun toggleBiometricVaultDialog(show: Boolean) {
+        if (!show) _showBiometricVaultDialog.value = false
+        else openDialogWithVipGate("encrypted_secret_vault") { _showBiometricVaultDialog.value = true }
+    }
     fun togglePhotoEditorDialog(show: Boolean) {
         if (!show) _initialPhotoTool.value = null
         _showPhotoEditorDialog.value = show
@@ -683,11 +965,22 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         _initialVideoTool.value = tool
         _showVideoEditorDialog.value = true
     }
+    fun setPendingVideoClip(clip: VideoClipItem?) {
+        _pendingVideoClip.value = clip
+    }
+    fun consumePendingVideoClip(): VideoClipItem? {
+        val clip = _pendingVideoClip.value
+        _pendingVideoClip.value = null
+        return clip
+    }
     fun toggleOptionsHubDialog(show: Boolean) { _showOptionsHubDialog.value = show }
     fun toggleSubscriptionDialog(show: Boolean) { _showSubscriptionDialog.value = show }
     fun toggleOmniscientOrbDialog(show: Boolean) { _showOmniscientOrbDialog.value = show }
     fun toggleFounderCertificateDialog(show: Boolean) { _showFounderCertificateDialog.value = show }
-    fun toggleLiveMarketTerminalDialog(show: Boolean) { _showLiveMarketTerminalDialog.value = show }
+    fun toggleLiveMarketTerminalDialog(show: Boolean) {
+        if (!show) _showLiveMarketTerminalDialog.value = false
+        else openDialogWithVipGate("sovereign_financial") { _showLiveMarketTerminalDialog.value = true }
+    }
     fun toggleSavedDeliverablesDialog(show: Boolean) { _showSavedDeliverablesDialog.value = show }
     fun toggleSecurityAuditDialog(show: Boolean) { _showSecurityAuditDialog.value = show }
     fun toggleEmergencySosDialog(show: Boolean) { _showEmergencySosDialog.value = show }
@@ -717,6 +1010,14 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleScreenShield(enabled: Boolean) {
         _isScreenShieldEnabled.value = enabled
         securityPrefs.edit().putBoolean("screen_shield_secure", enabled).apply()
+    }
+    fun toggleHybridCloud(enabled: Boolean) {
+        _isHybridCloudEnabled.value = enabled
+        enginePrefs.edit().putBoolean("hybrid_cloud_enabled", enabled).apply()
+    }
+    fun toggleRecursiveOpt(enabled: Boolean) {
+        _isRecursiveOptEnabled.value = enabled
+        enginePrefs.edit().putBoolean("recursive_opt_enabled", enabled).apply()
     }
 
     fun executeZeroTraceMemoryWipe() {
@@ -1014,7 +1315,7 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
         voiceQueryJob?.cancel()
         voiceQueryJob = viewModelScope.launch {
             _isVoiceThinking.value = true
-            _aiVoiceOutput.value = "Soch raha hoon..."
+            _aiVoiceOutput.value = "⚡ Jawaab aa raha hai..."
             val userMsg = ChatMessage(sender = "User", text = q, isUser = true)
             _chatMessages.value = _chatMessages.value + userMsg
 
@@ -1034,6 +1335,7 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+                _isVoiceThinking.value = false
                 if (finalReply.isNotBlank()) {
                     _chatMessages.value = _chatMessages.value + ChatMessage(
                         sender = "03 AI",
@@ -1060,21 +1362,20 @@ class AsiViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun speakWithHumanVoice(text: String) {
         if (_isMuted.value || text.isBlank()) return
         try {
-            val pcm = geminiVoiceService.synthesizeHumanSpeechPcm(
-                spokenText = text,
-                persona = _selectedVoicePersona.value,
-                preferredLanguage = _selectedLanguage.value
+            val played = voiceAssistant.playHumanPcmStream(
+                geminiVoiceService.streamHumanSpeechPcm(
+                    spokenText = text,
+                    persona = _selectedVoicePersona.value,
+                    preferredLanguage = _selectedLanguage.value
+                )
             )
-            if (pcm.isNotEmpty() && !_isMuted.value) {
-                voiceAssistant.playHumanPcm(pcm)
-                return
-            }
+            if (played || _isMuted.value) return
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Log.w("AsiViewModel", "Gemini TTS failed, using natural device locale TTS fallback", t)
+            Log.w("AsiViewModel", "Gemini streaming TTS fallback to instant device TTS", t)
         }
-        voiceAssistant.speak(text.take(400))
+        voiceAssistant.speak(text.take(450))
     }
 
     @OptIn(PublicPreviewAPI::class)

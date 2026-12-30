@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — 03 Global ASI</title>
+  <style>
+    :root {
+      --bg: #050c16;
+      --card: #0a1728;
+      --border: #173454;
+      --cyan: #00e5ff;
+      --green: #22c55e;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 24px 16px 48px;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      color: var(--cyan);
+      font-size: 1.6rem;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    h2 {
+      margin: 0 0 8px;
+      font-size: 1.1rem;
+      color: var(--cyan);
+    }
+    p, li {
+      margin: 0 0 8px;
+      color: var(--text);
+      font-size: 0.96rem;
+    }
+    ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+    a {
+      color: var(--green);
+      text-decoration: none;
+    }
+    footer {
+      text-align: center;
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Privacy Policy — 03 Global ASI</h1>
+      <div class="meta">
+        <strong>App Package:</strong> com.global03.asi.v3<br />
+        <strong>Developer / Controller:</strong> Pankaj Barman (India)<br />
+        <strong>Grievance Officer Email:</strong> <a href="mailto:global03official@gmail.com">global03official@gmail.com</a><br />
+        <strong>Effective Date:</strong> December 2026<br />
+        <strong>Quick Links:</strong>
+        <a href="#account-deletion">Account Deletion</a> &bull;
+        <a href="#grievance-officer">Grievance Officer</a> &bull;
+        <a href="#hindi-summary">हिंदी सारांश</a> &bull;
+        <a href="terms-and-conditions.html">Terms &amp; Conditions</a>
+      </div>
+    </header>
+
+    <section>
+      <h2>1. Developer &amp; Multi-Store Overview</h2>
+      <p>03 Global ASI ("we", "our", or "the app") is operated by Founder &amp; CEO Pankaj Barman (India). This Privacy Policy governs all official Android releases published on <strong>Google Play Store</strong>, <strong>PhonePe Indus Appstore</strong>, <strong>Vivo V-Appstore</strong>, <strong>Xiaomi Mi GetApps</strong>, <strong>Samsung Galaxy Store</strong>, <strong>Realme App Market</strong>, <strong>OPPO App Market</strong>, and partner global Android app stores.</p>
+    </section>
+
+    <section>
+      <h2>2. Account Registration (18+ Only) &amp; Information We Collect</h2>
+      <ul>
+        <li><strong>Google Account Authentication:</strong> When you sign in with Google (via Jetpack Credential Manager and Firebase Authentication), Google verifies your Gmail address and Google account password natively inside Google's secure authentication flow. 03 Global ASI <strong>never</strong> accesses, collects, or stores your Google password. We store only your Firebase UID, deterministic 03 Profile ID (<code>ASI03-XXXXXXXX</code>), and verified email address.</li>
+        <li><strong>Full Name &amp; Date of Birth (18+ Age Verification):</strong> To complete account registration, you must provide your <strong>Full Name</strong> and <strong>Date of Birth (DOB)</strong>. Date of Birth is used strictly to verify that you are <strong>18 years of age or older (18+)</strong> before activating an account. Users under 18 years old are strictly prohibited and automatically blocked from creating an account.</li>
+        <li><strong>Cloud AI Prompts &amp; Safety Controls:</strong> Cloud AI features require Google Sign-In. Text queries, assistant messages, and AI image/storyboard prompts you submit in Cloud AI features are transmitted strictly over encrypted HTTPS/TLS 1.2+ (cleartext HTTP disabled) via Firebase AI Logic (protected by Firebase App Check) solely to generate your requested AI output. User prompts are never used to train our models, and automated safety filters (including anti-prompt-injection and anti-phishing checks) + per-minute anti-spam throttling protect service integrity. Daily fair-use quota counters and 3&ndash;4 free VIP test trial counters are synced with your signed-in account in Cloud Firestore and locally to prevent reset or abuse.</li>
+        <li><strong>03 AdExchange Campaigns:</strong> If you publish a sponsored listing, your submitted business title, category, headline, description, destination link/phone, and impression/click counts are stored in Google Cloud Firestore and shown to app users.</li>
+        <li><strong>Payment &amp; Anti-Fraud Verification Data:</strong> On Google Play builds, purchases use Google Play Billing. On OEM Store builds (Indus Appstore, Vivo, Mi GetApps, Samsung, Realme) using Paytm Business or Direct UPI, we store your Order Reference, 12-digit NPCI UTR number, 03 Profile ID, and verification screenshot solely to verify and activate your plan, backed by a cross-account 12-digit UTR uniqueness lock against duplicate-UTR fraud. We <strong>never</strong> collect or store UPI PINs, bank passwords, CVV, or card numbers.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. On-Device Processing &amp; Zero-Permission Media</h2>
+      <p>Photos, videos, and audio edited inside Photo Studio, Video Studio, and Audio Studio are processed locally on your device. Media selection uses Android's privacy-preserving System Photo Picker without requesting broad storage read permissions. Notes stored inside the AES-256 Secret Vault and optional biometric lock remain strictly on your device.</p>
+    </section>
+
+    <section>
+      <h2>4. App Permissions Used</h2>
+      <ul>
+        <li><strong>INTERNET / ACCESS_NETWORK_STATE:</strong> Google Sign-In, Cloud AI responses, Firestore sync, and payment status verification.</li>
+        <li><strong>RECORD_AUDIO:</strong> Used strictly when you actively tap the Voice 03 AI microphone.</li>
+        <li><strong>VIBRATE:</strong> Optional tactile haptic feedback.</li>
+        <li><strong>com.android.vending.BILLING:</strong> Google Play Store subscription and in-app purchase validation.</li>
+        <li><strong>USE_BIOMETRIC:</strong> Optional device-local biometric/PIN lock for your Secret Vault.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>5. Data Sharing &amp; Third-Party Services</h2>
+      <p>We do not sell your personal information to third parties or data brokers. Data is transmitted strictly over encrypted HTTPS/TLS and processed only by trusted infrastructure providers necessary to run the app: Google Firebase (Authentication, Cloud Firestore, Firebase AI Logic, App Check), Google Play Billing (on Play Store builds), and Paytm Business verification API (for direct merchant order status checks).</p>
+    </section>
+
+    <section>
+      <h2>6. Strict 18+ Age Policy &amp; Children's Privacy</h2>
+      <p>03 Global ASI is intended <strong>strictly for adults aged 18 years and older (18+)</strong>. We do not knowingly collect personal information from anyone under 18 years of age. Any registration attempt with a Date of Birth under 18 years is blocked automatically. If you believe a person under 18 has provided data to us, contact <a href="mailto:global03official@gmail.com">global03official@gmail.com</a> for immediate removal.</p>
+    </section>
+
+    <section id="account-deletion">
+      <h2>7. Data Retention &amp; Instant Permanent Account Deletion</h2>
+      <p>Personal account data is retained only while your account remains active:</p>
+      <ul>
+        <li><strong>In-App Instant Permanent Deletion:</strong> Open <strong>Settings → Google Account, 18+ Profile &amp; Deletion → Delete Account</strong> and confirm permanent deletion. This immediately erases your 18+ profile (Full Name, Date of Birth, verified email, 03 Profile ID), your AdExchange campaigns, pending payment proofs, AI safety reports, local vault records, and removes your Firebase Authentication account.</li>
+        <li><strong>Ad Campaigns:</strong> Pause or delete individual campaigns anytime under <strong>AdExchange → My Campaigns</strong>.</li>
+        <li><strong>Email Deletion Request:</strong> If you no longer have app access, email <a href="mailto:global03official@gmail.com">global03official@gmail.com</a> from your registered Google email with your <strong>03 Profile ID</strong>; valid deletion requests are completed within 7 business days (approved tax/payment ledger entries retained only where legally required).</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>8. AI Content Safety, In-App Reporting &amp; Zero Behavioral Ad Tracking</h2>
+      <p>03 Global ASI strictly prohibits using AI tools to create non-consensual deepfakes, face-swaps, sexually explicit/NSFW or child exploitation content, communal violence/riot incitement, national-security/cyber-attack payloads, phishing/scam fraud, prompt-injection attacks, or copyright-infringing counterfeit works. Harm-inducing prompts and unsafe outputs are blocked automatically via AI Safety Filters, and every major AI screen includes an in-app <strong>Report AI</strong> button to flag concerning responses directly for Grievance Officer review. We do <strong>not</strong> use Android Advertising ID (<code>AD_ID</code>) and do <strong>not</strong> display targeted behavioral ads to minors.</p>
+    </section>
+
+    <section id="grievance-officer">
+      <h2>9. Designated Grievance Officer (Shikayat Adhikari — Indian IT Rules &amp; DPDP Act)</h2>
+      <p>In compliance with India's Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021 and the Digital Personal Data Protection (DPDP) Act:</p>
+      <ul>
+        <li><strong>Grievance Officer Name:</strong> Pankaj Barman (Founder &amp; Grievance Officer)</li>
+        <li><strong>Email:</strong> <a href="mailto:global03official@gmail.com">global03official@gmail.com</a></li>
+        <li><strong>Jurisdiction:</strong> India</li>
+        <li><strong>Resolution Timeline:</strong> Grievances are acknowledged within <strong>24 hours</strong> and resolved within <strong>15 days</strong> (urgent deepfake, safety, or under-18 data removal requests are prioritized within 24 hours).</li>
+      </ul>
+      <p>Also review our <a href="terms-and-conditions.html">Terms &amp; Conditions and AI Safety Rules</a>.</p>
+    </section>
+
+    <section id="dpdp-rights">
+      <h2>10. Right to Access, Correction, Consent Withdrawal &amp; Vault Privacy (DPDP Act)</h2>
+      <p>Under India's Digital Personal Data Protection (DPDP) Act, you can correct or update your Full Name and Date of Birth (18+) anytime inside the app via <strong>Settings → Edit Profile</strong>, review or reset your data consent via <strong>Settings → Review / Reset DPDP Data Consent</strong>, or permanently delete your account via <strong>Settings → Delete Account</strong>. Notes stored in your device-local AES-256 Secret Vault are encrypted locally and are never uploaded or used to train AI models.</p>
+    </section>
+
+    <section id="hindi-summary" lang="hi">
+      <h2>11. हिंदी सारांश (Hindi Summary — भारतीय उपयोगकर्ताओं के लिए)</h2>
+      <ul>
+        <li><strong>केवल 18+ अकाउंट:</strong> 03 Global ASI पर अकाउंट केवल 18 वर्ष या उससे अधिक उम्र के उपयोगकर्ताओं के लिए है (Google Sign-In + नाम व जन्मतिथि द्वारा उम्र सत्यापन)।</li>
+        <li><strong>पासवर्ड और पेमेंट सुरक्षा:</strong> ऐप आपका Google पासवर्ड, UPI PIN, CVV या बैंक पासवर्ड कभी नहीं देखता या सेव नहीं करता।</li>
+        <li><strong>परमिशन और प्राइवेसी:</strong> माइक केवल Voice 03 AI उपयोग करने पर चलता है। फोटो और वीडियो बिना ब्रॉड स्टोरेज परमिशन के डिवाइस पर प्रोसेस होते हैं। नाबालिगों को कोई टारगेटेड विज्ञापन नहीं दिखाया जाता।</li>
+        <li><strong>स्थायी अकाउंट डिलीट (Delete Account):</strong> आप कभी भी ऐप में <strong>Settings → Delete Account</strong> दबाकर अपना पूरा प्रोफाइल, डेटा और लॉगिन तुरंत स्थायी रूप से हटा सकते हैं।</li>
+        <li><strong>शिकायत अधिकारी (Grievance Officer):</strong> Pankaj Barman • ईमेल: <a href="mailto:global03official@gmail.com">global03official@gmail.com</a> (24 घंटे में पावती, 15 दिनों में समाधान)।</li>
+      </ul>
+    </section>
+
+    <footer>
+      &copy; 2026 03 Global ASI • Pankaj Barman • Grievance &amp; Support: global03official@gmail.com
+    </footer>
+  </div>
+</body>
+</html>

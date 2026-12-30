@@ -637,6 +637,10 @@ fun DirectUpiCheckoutDialog(
                                                 itemTitle = itemTitle,
                                                 amountInr = amountInr,
                                                 onInitiated = { initRes ->
+                                                    if (!com.example.billing.PaytmGatewayClient.isSafeHttpsUrl(initRes.checkoutPageUrl)) {
+                                                        localError = "Unsafe checkout URL blocked. Please use UPI QR below."
+                                                        return@initiatePaytmGatewayOrder
+                                                    }
                                                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(initRes.checkoutPageUrl))
                                                     runCatching { context.startActivity(intent) }
                                                         .onFailure {

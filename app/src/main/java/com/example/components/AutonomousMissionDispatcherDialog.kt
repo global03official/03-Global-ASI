@@ -49,6 +49,7 @@ fun AutonomousMissionDispatcherDialog(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
 
     val presets = listOf(
         "Design a clean-water & solar microgrid rollout blueprint for 1,000 rural Indian villages",
@@ -113,6 +114,15 @@ fun AutonomousMissionDispatcherDialog(
                             Icon(Icons.Default.Close, contentDescription = "Close", tint = CyberTextSecondary)
                         }
                     }
+
+                    DailyQuotaCompactStrip(
+                        status = quotaState.vipAiLabs,
+                        tier = quotaState.tier,
+                        onUpgradeClick = {
+                            onDismiss()
+                            viewModel.toggleSubscriptionDialog(true)
+                        }
+                    )
 
                     Text("TARGET DIRECTIVE / GOAL", color = Color(0xFF38BDF8), fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
 

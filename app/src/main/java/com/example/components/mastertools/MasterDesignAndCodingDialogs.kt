@@ -165,6 +165,7 @@ fun MasterSmartAssistantHubDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val quotaState by viewModel.dailyQuotaState.collectAsState()
     var quickQuestion by remember { mutableStateOf("") }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -191,6 +192,15 @@ fun MasterSmartAssistantHubDialog(
                         Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
                     }
                 }
+
+                com.example.components.DailyQuotaCompactStrip(
+                    status = quotaState.chatAndVoice,
+                    tier = quotaState.tier,
+                    onUpgradeClick = {
+                        onDismiss()
+                        viewModel.toggleSubscriptionDialog(true)
+                    }
+                )
 
                 OutlinedTextField(
                     value = quickQuestion,

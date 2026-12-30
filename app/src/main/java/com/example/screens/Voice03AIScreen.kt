@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -347,12 +348,15 @@ fun Voice03AIScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(24.dp))
                                 .background(if (!is03AiActive) Color(0xFF28121B) else Color.Transparent)
                                 .clickable {
                                     CyberSoundEngine.playTactileChime(context)
                                     viewModel.toggle03AiActive(false)
+                                    if (isLiveSessionActive) {
+                                        onLiveHumanVoiceToggle()
+                                    }
                                 }
                                 .testTag("voice_toggle_off"),
                             contentAlignment = Alignment.Center
@@ -377,13 +381,15 @@ fun Voice03AIScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(24.dp))
                                 .background(if (is03AiActive) CyberCyan else Color.Transparent)
                                 .clickable {
                                     CyberSoundEngine.playQuantumPulse(context)
                                     viewModel.toggle03AiActive(true)
-                                    onLiveHumanVoiceToggle()
+                                    if (!isLiveSessionActive) {
+                                        onLiveHumanVoiceToggle()
+                                    }
                                 }
                                 .testTag("voice_toggle_on"),
                             contentAlignment = Alignment.Center
@@ -737,8 +743,8 @@ fun Voice03AIScreen(
                 Text(
                     text = when {
                         isLiveSessionActive -> "🔴 Live Human Voice ON (${selectedVoicePersona.displayName}) • Khul kar boliye..."
-                        isVoiceThinking -> "🧠 03 AI natural jawab taiyaar kar raha hai..."
-                        isSpeaking -> "🗣️ ${selectedVoicePersona.displayName} asli insaan ki tarah bol raha hai..."
+                        isVoiceThinking -> "⚡ 03 AI fast jawab taiyaar kar raha hai..."
+                        isSpeaking -> "🗣️ ${selectedVoicePersona.displayName} bol raha hai..."
                         !is03AiActive -> "03 AI paused • Tap ON ya Speak dabayein"
                         else -> "Tap round logo or Speak for Live Human Voice"
                     },
@@ -1019,16 +1025,22 @@ fun Voice03AIScreen(
                                 )
                             }
 
-                            IconButton(
-                                onClick = { viewModel.playCurrentVoiceReply() },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Play",
-                                    tint = CyberCyan,
-                                    modifier = Modifier.size(20.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                com.example.components.ReportAiContentButton(
+                                    sourceScreen = "Voice 03 AI",
+                                    contentExcerpt = aiAnswer,
+                                    compactIconOnly = true
                                 )
+                                IconButton(
+                                    onClick = { viewModel.playCurrentVoiceReply() }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = "Play",
+                                        tint = CyberCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
 

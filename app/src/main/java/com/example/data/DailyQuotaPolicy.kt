@@ -33,13 +33,18 @@ data class DailyBucketStatus(
     val bucket: DailyQuotaBucket,
     val usedToday: Int,
     val dailyLimit: Int,
-    val isFounderUnlimited: Boolean = false
+    val isFounderUnlimited: Boolean = false,
+    val isUnlimitedFree: Boolean = false
 ) {
     val remainingToday: Int
-        get() = if (isFounderUnlimited) Int.MAX_VALUE else (dailyLimit - usedToday).coerceAtLeast(0)
+        get() = if (isFounderUnlimited || isUnlimitedFree || dailyLimit == Int.MAX_VALUE) {
+            Int.MAX_VALUE
+        } else {
+            (dailyLimit - usedToday).coerceAtLeast(0)
+        }
 
     val isExhausted: Boolean
-        get() = !isFounderUnlimited && remainingToday <= 0
+        get() = !isFounderUnlimited && !isUnlimitedFree && dailyLimit != Int.MAX_VALUE && remainingToday <= 0
 }
 
 data class DailyQuotaSnapshot(
@@ -70,6 +75,10 @@ data class DailyQuotaConsumeResult(
 
 object DailyQuotaPolicy {
 
+    const val UNLIMITED_FREE_DAILY_LIMIT = Int.MAX_VALUE
+
+    fun isBucketUnlimitedFree(@Suppress("UNUSED_PARAMETER") bucket: DailyQuotaBucket): Boolean = false
+
     fun limitsFor(
         tier: SubscriptionTier,
         unlockedProToolKeys: Set<String> = emptySet(),
@@ -86,34 +95,34 @@ object DailyQuotaPolicy {
 
         val base = when (tier) {
             SubscriptionTier.FREE -> TierDailyLimits(
-                chatAndVoicePerDay = 15,
+                chatAndVoicePerDay = 40,
                 vipAiLabsPerDay = 5,
-                agentAndCodePerDay = 1,
-                imageGenPerDay = 2
-            )
-            SubscriptionTier.CREATOR_PRO -> TierDailyLimits(
-                chatAndVoicePerDay = 50,
-                vipAiLabsPerDay = 25,
                 agentAndCodePerDay = 3,
                 imageGenPerDay = 4
             )
-            SubscriptionTier.AGENT_PRO -> TierDailyLimits(
-                chatAndVoicePerDay = 90,
-                vipAiLabsPerDay = 45,
-                agentAndCodePerDay = 20,
+            SubscriptionTier.CREATOR_PRO -> TierDailyLimits(
+                chatAndVoicePerDay = 150,
+                vipAiLabsPerDay = 25,
+                agentAndCodePerDay = 5,
                 imageGenPerDay = 6
             )
-            SubscriptionTier.SOVEREIGN_VIP -> TierDailyLimits(
-                chatAndVoicePerDay = 120,
-                vipAiLabsPerDay = 60,
-                agentAndCodePerDay = 35,
+            SubscriptionTier.AGENT_PRO -> TierDailyLimits(
+                chatAndVoicePerDay = 250,
+                vipAiLabsPerDay = 45,
+                agentAndCodePerDay = 20,
                 imageGenPerDay = 8
             )
+            SubscriptionTier.SOVEREIGN_VIP -> TierDailyLimits(
+                chatAndVoicePerDay = 400,
+                vipAiLabsPerDay = 60,
+                agentAndCodePerDay = 35,
+                imageGenPerDay = 10
+            )
             SubscriptionTier.LIFETIME_VIP -> TierDailyLimits(
-                chatAndVoicePerDay = 150,
+                chatAndVoicePerDay = 600,
                 vipAiLabsPerDay = 80,
                 agentAndCodePerDay = 45,
-                imageGenPerDay = 10
+                imageGenPerDay = 12
             )
         }
 
@@ -121,7 +130,7 @@ object DailyQuotaPolicy {
         val hasDesignPass = unlockedProToolKeys.contains("TOOL_AI_GRAPHIC_DESIGN")
 
         return base.copy(
-            imageGenPerDay = if (hasMediaPass && base.imageGenPerDay < 6) 6 else base.imageGenPerDay,
+            imageGenPerDay = if (hasMediaPass && base.imageGenPerDay < 8) 8 else base.imageGenPerDay,
             vipAiLabsPerDay = if ((hasMediaPass || hasDesignPass) && base.vipAiLabsPerDay < 15) 15 else base.vipAiLabsPerDay
         )
     }
@@ -171,10 +180,31 @@ class DailyQuotaTracker(
 ) {
     private val lock = Any()
 
-    private fun readCountsLocked(today: String): MutableMap<DailyQuotaBucket, Int> {
+    companion object {
+        private val ISO_DATE_REGEX = Regex("""^(19|20)\d{2}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$""")
+
+        fun isValidDateKey(value: String): Boolean = ISO_DATE_REGEX.matches(value)
+    }
+
+    private fun effectiveDateLocked(today: String, vararg extraDates: String): String {
+        var best = today
+        val storedDate = store.getString("quota_date", "")
+        if (isValidDateKey(storedDate) && storedDate > best) {
+            best = storedDate
+        }
+        extraDates.forEach { candidate ->
+            if (isValidDateKey(candidate) && candidate > best) {
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    private fun readCountsLocked(today: String): Pair<String, MutableMap<DailyQuotaBucket, Int>> {
+        val effectiveDate = effectiveDateLocked(today)
         val storedDate = store.getString("quota_date", "")
         val map = mutableMapOf<DailyQuotaBucket, Int>()
-        if (storedDate == today) {
+        if (storedDate == effectiveDate) {
             DailyQuotaBucket.entries.forEach { bucket ->
                 map[bucket] = store.getInt("used_${bucket.name}", 0).coerceAtLeast(0)
             }
@@ -183,13 +213,60 @@ class DailyQuotaTracker(
                 map[bucket] = 0
             }
             // Carry over any already-consumed legacy free agent task on same day during migration
-            if (legacyAgentPrefs != null && legacyAgentPrefs.getString("quota_date", "") == today) {
+            if (legacyAgentPrefs != null && legacyAgentPrefs.getString("quota_date", "") == effectiveDate) {
                 val legacyUsed = legacyAgentPrefs.getInt("used_count", 0).coerceAtLeast(0)
                 map[DailyQuotaBucket.AGENT_AND_CODE] = legacyUsed
             }
-            store.putDateAndCounts(today, map)
+            store.putDateAndCounts(effectiveDate, map)
         }
-        return map
+        return effectiveDate to map
+    }
+
+    fun currentDateAndCounts(): Pair<String, Map<DailyQuotaBucket, Int>> = synchronized(lock) {
+        val (effectiveDate, counts) = readCountsLocked(dateProvider())
+        effectiveDate to counts.toMap()
+    }
+
+    fun mergeRemoteCounts(
+        remoteDateKey: String,
+        remoteCounts: Map<DailyQuotaBucket, Int>
+    ): Boolean = synchronized(lock) {
+        if (!isValidDateKey(remoteDateKey)) return@synchronized false
+
+        val today = dateProvider()
+        val storedDate = store.getString("quota_date", "")
+        val effectiveDate = effectiveDateLocked(today, remoteDateKey)
+        val localCounts = if (storedDate == effectiveDate) {
+            DailyQuotaBucket.entries.associateWith { bucket ->
+                store.getInt("used_${bucket.name}", 0).coerceAtLeast(0)
+            }
+        } else {
+            DailyQuotaBucket.entries.associateWith { 0 }
+        }
+
+        val merged = DailyQuotaBucket.entries.associateWith { bucket ->
+            val localVal = localCounts[bucket] ?: 0
+            val remoteVal = if (remoteDateKey == effectiveDate) {
+                (remoteCounts[bucket] ?: 0).coerceAtLeast(0)
+            } else {
+                0
+            }
+            maxOf(localVal, remoteVal)
+        }
+
+        val changed = storedDate != effectiveDate || merged.any { (bucket, count) ->
+            count != (localCounts[bucket] ?: 0)
+        }
+        if (changed) {
+            store.putDateAndCounts(effectiveDate, merged)
+            if (legacyAgentPrefs != null) {
+                legacyAgentPrefs.edit()
+                    .putString("quota_date", effectiveDate)
+                    .putInt("used_count", merged[DailyQuotaBucket.AGENT_AND_CODE] ?: 0)
+                    .apply()
+            }
+        }
+        changed
     }
 
     fun snapshot(
@@ -197,19 +274,22 @@ class DailyQuotaTracker(
         unlockedProToolKeys: Set<String> = emptySet(),
         isVerifiedFounder: Boolean = false
     ): DailyQuotaSnapshot = synchronized(lock) {
-        val today = dateProvider()
-        val counts = readCountsLocked(today)
+        val (effectiveDate, counts) = readCountsLocked(dateProvider())
         val limits = DailyQuotaPolicy.limitsFor(tier, unlockedProToolKeys, isVerifiedFounder)
 
-        fun status(bucket: DailyQuotaBucket) = DailyBucketStatus(
-            bucket = bucket,
-            usedToday = counts[bucket] ?: 0,
-            dailyLimit = limits.limitFor(bucket),
-            isFounderUnlimited = isVerifiedFounder
-        )
+        fun status(bucket: DailyQuotaBucket): DailyBucketStatus {
+            val limit = limits.limitFor(bucket)
+            return DailyBucketStatus(
+                bucket = bucket,
+                usedToday = counts[bucket] ?: 0,
+                dailyLimit = limit,
+                isFounderUnlimited = isVerifiedFounder,
+                isUnlimitedFree = DailyQuotaPolicy.isBucketUnlimitedFree(bucket) || limit == DailyQuotaPolicy.UNLIMITED_FREE_DAILY_LIMIT
+            )
+        }
 
         DailyQuotaSnapshot(
-            dateKey = today,
+            dateKey = effectiveDate,
             tier = tier,
             isFounderUnlimited = isVerifiedFounder,
             chatAndVoice = status(DailyQuotaBucket.CHAT_AND_VOICE),
@@ -225,8 +305,7 @@ class DailyQuotaTracker(
         unlockedProToolKeys: Set<String> = emptySet(),
         isVerifiedFounder: Boolean = false
     ): DailyQuotaConsumeResult = synchronized(lock) {
-        val today = dateProvider()
-        val counts = readCountsLocked(today)
+        val (today, counts) = readCountsLocked(dateProvider())
         val limits = DailyQuotaPolicy.limitsFor(tier, unlockedProToolKeys, isVerifiedFounder)
         val limit = limits.limitFor(bucket)
         val currentUsed = counts[bucket] ?: 0
@@ -242,6 +321,20 @@ class DailyQuotaTracker(
                 dailyLimit = limit,
                 remainingAfter = Int.MAX_VALUE,
                 message = "Founder access active"
+            )
+        }
+
+        if (DailyQuotaPolicy.isBucketUnlimitedFree(bucket) || limit == DailyQuotaPolicy.UNLIMITED_FREE_DAILY_LIMIT) {
+            val nextUsed = currentUsed + 1
+            counts[bucket] = nextUsed
+            store.putDateAndCounts(today, counts)
+            return@synchronized DailyQuotaConsumeResult(
+                allowed = true,
+                bucket = bucket,
+                usedAfter = nextUsed,
+                dailyLimit = DailyQuotaPolicy.UNLIMITED_FREE_DAILY_LIMIT,
+                remainingAfter = Int.MAX_VALUE,
+                message = "Free Unlimited (${bucket.shortLabel})"
             )
         }
 
@@ -282,3 +375,52 @@ class DailyQuotaTracker(
         )
     }
 }
+
+class AiRateLimitException(message: String) : IllegalStateException(message)
+
+/**
+ * Sliding-window per-minute anti-spam / anti-bot burst rate limiter for Cloud AI endpoints.
+ */
+object AiBurstRateLimiter {
+    const val WINDOW_MS = 60_000L
+    const val STANDARD_MAX_REQUESTS_PER_MINUTE = 20
+    const val FOUNDER_MAX_REQUESTS_PER_MINUTE = 60
+
+    private val lock = Any()
+    private val timestamps = ArrayDeque<Long>()
+
+    fun checkAndRecord(
+        isFounder: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<Boolean, Int> = synchronized(lock) {
+        val cutoff = nowMs - WINDOW_MS
+        while (timestamps.isNotEmpty() && timestamps.first() <= cutoff) {
+            timestamps.removeFirst()
+        }
+        val maxAllowed = if (isFounder) FOUNDER_MAX_REQUESTS_PER_MINUTE else STANDARD_MAX_REQUESTS_PER_MINUTE
+        if (timestamps.size >= maxAllowed) {
+            val oldest = timestamps.firstOrNull() ?: nowMs
+            val retryAfterSec = (((oldest + WINDOW_MS) - nowMs) / 1000L).toInt().coerceIn(1, 60)
+            return@synchronized false to retryAfterSec
+        }
+        timestamps.addLast(nowMs)
+        true to 0
+    }
+
+    fun requireWithinLimit(
+        isFounder: Boolean = false,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val (allowed, retryAfterSec) = checkAndRecord(isFounder = isFounder, nowMs = nowMs)
+        if (!allowed) {
+            throw AiRateLimitException(
+                "Too many AI requests in 1 minute (anti-spam rate limit). Please wait $retryAfterSec seconds before trying again."
+            )
+        }
+    }
+
+    fun reset() = synchronized(lock) {
+        timestamps.clear()
+    }
+}
+

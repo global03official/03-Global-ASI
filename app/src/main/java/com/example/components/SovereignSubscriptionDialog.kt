@@ -478,6 +478,19 @@ fun SovereignSubscriptionDialog(
                                         lineHeight = 13.sp
                                     )
 
+                                    if (tier != SubscriptionTier.LIFETIME_VIP && !isOwned) {
+                                        val trialMap by viewModel.freeTrialRemaining.collectAsState()
+                                        val maxT = com.example.data.FreeTrialPolicy.maxTrialsForKey(tier.name)
+                                        val remT = trialMap[tier.name] ?: maxT
+                                        Text(
+                                            text = "Free Testing: $remT/$maxT trial runs left (open any locked tool of this plan to test)",
+                                            color = if (remT > 0) CyberGreen else Color(0xFF94A3B8),
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            lineHeight = 13.sp
+                                        )
+                                    }
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -494,7 +507,7 @@ fun SovereignSubscriptionDialog(
                                         )
                                         Text(
                                             text = when {
-                                                !storeInstallInfo.isPlayBillingSupported -> "● 0% Fee UPI Checkout"
+                                                !storeInstallInfo.isPlayBillingSupported -> "● Direct UPI Checkout"
                                                 isLiveOnPlay -> "● Live on Google Play"
                                                 else -> "○ Syncs on Play Console"
                                             },
@@ -509,71 +522,73 @@ fun SovereignSubscriptionDialog(
                             }
                         }
 
-                        // Expandable Founder Monetization & Payout Guide
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF071625))
-                                .border(1.dp, Color(0xFF143554), RoundedCornerShape(14.dp))
-                                .clickable { showFounderGuide = !showFounderGuide }
-                                .padding(14.dp)
-                                .testTag("founder_payout_guide_toggle")
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                        // Expandable Founder Monetization & Payout Guide (Strictly Verified Founder Login Only)
+                        if (paymentViewModel.isVerifiedFounder) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF071625))
+                                    .border(1.dp, Color(0xFF143554), RoundedCornerShape(14.dp))
+                                    .clickable { showFounderGuide = !showFounderGuide }
+                                    .padding(14.dp)
+                                    .testTag("founder_payout_guide_toggle")
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AccountBalance,
-                                            contentDescription = null,
-                                            tint = CyberCyan,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.AccountBalance,
+                                                contentDescription = null,
+                                                tint = CyberCyan,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = if (storeInstallInfo.isPlayBillingSupported) {
+                                                    "Founder Play Console & Bank Payout Guide (CEO Only)"
+                                                } else {
+                                                    "Founder OEM Store & 0% Fee UPI Payout Guide (CEO Only)"
+                                                },
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                lineHeight = 16.sp
+                                            )
+                                        }
                                         Spacer(modifier = Modifier.width(8.dp))
+                                        Icon(
+                                            imageVector = if (showFounderGuide) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Toggle founder guide",
+                                            tint = CyberCyan
+                                        )
+                                    }
+
+                                    if (showFounderGuide) {
                                         Text(
                                             text = if (storeInstallInfo.isPlayBillingSupported) {
-                                                "Founder Play Console & Bank Payout Guide"
+                                                "1. Upload signed AAB (package: com.global03.asi.v3) to Google Play Console Internal/Closed Testing.\n" +
+                                                    "2. Play Console → Monetize → Subscriptions: create IDs 'creator_pro_monthly' (₹299), 'agent_pro_monthly' (₹599), 'sovereign_vip_monthly' (₹999) and activate Base Plans.\n" +
+                                                    "3. Monetize → In-app products: create one-time product 'lifetime_vip_unlock' (₹2,499).\n" +
+                                                    "4. Play Console → Payments Profile (global03official@gmail.com): link your Indian Bank Account."
                                             } else {
-                                                "Founder OEM Store & 0% Fee UPI Payout Guide"
+                                                "1. Export Signed Release APK (package: com.global03.asi.v3) from GitHub Actions Release workflow.\n" +
+                                                    "2. Upload the Signed Release APK to PhonePe Indus Appstore, Samsung Galaxy Store, Vivo V-Appstore & Xiaomi Mi GetApps.\n" +
+                                                    "3. Register your Release SHA-1 & SHA-256 (from release-sha-fingerprints.txt) in Firebase Console so Google Sign-In & Gemini AI work in release builds.\n" +
+                                                    "4. Sign in as Founder (global03official@gmail.com) and set your UPI ID in Settings → CEO Bank UPI Hub to collect 100% direct UPI payouts at 0% store commission."
                                             },
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFCBD5E1),
+                                            fontSize = 11.sp,
                                             lineHeight = 16.sp
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Icon(
-                                        imageVector = if (showFounderGuide) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                        contentDescription = "Toggle founder guide",
-                                        tint = CyberCyan
-                                    )
-                                }
-
-                                if (showFounderGuide) {
-                                    Text(
-                                        text = if (storeInstallInfo.isPlayBillingSupported) {
-                                            "1. Upload signed AAB (package: com.global03.asi.v3) to Google Play Console Internal/Closed Testing.\n" +
-                                                "2. Play Console → Monetize → Subscriptions: create IDs 'creator_pro_monthly' (₹299), 'agent_pro_monthly' (₹599), 'sovereign_vip_monthly' (₹999) and activate Base Plans.\n" +
-                                                "3. Monetize → In-app products: create one-time product 'lifetime_vip_unlock' (₹2,499).\n" +
-                                                "4. Play Console → Payments Profile (global03official@gmail.com): link your Indian Bank Account."
-                                        } else {
-                                            "1. Export Signed Release APK (package: com.global03.asi.v3) from GitHub Actions Release workflow.\n" +
-                                                "2. Upload the Signed Release APK to PhonePe Indus Appstore, Samsung Galaxy Store, Vivo V-Appstore & Xiaomi Mi GetApps.\n" +
-                                                "3. Register your Release SHA-1 & SHA-256 (from release-sha-fingerprints.txt) in Firebase Console so Google Sign-In & Gemini AI work in release builds.\n" +
-                                                "4. Sign in as Founder (global03official@gmail.com) and set your UPI ID in Settings → CEO Bank UPI Hub to collect 100% direct UPI payouts at 0% store commission."
-                                        },
-                                        color = Color(0xFFCBD5E1),
-                                        fontSize = 11.sp,
-                                        lineHeight = 16.sp
-                                    )
                                 }
                             }
                         }
@@ -627,16 +642,24 @@ fun SovereignSubscriptionDialog(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val shortPlanLabel = when (selectedTier) {
+                                SubscriptionTier.CREATOR_PRO -> "CREATOR PRO"
+                                SubscriptionTier.AGENT_PRO -> "AGENT PRO"
+                                SubscriptionTier.SOVEREIGN_VIP -> "SOVEREIGN VIP"
+                                SubscriptionTier.LIFETIME_VIP -> "LIFETIME VIP"
+                                else -> selectedTier.title.uppercase()
+                            }
                             Text(
                                 text = if (isSelectedOwned) {
-                                    "${selectedTier.title.uppercase()} IS ACTIVE"
+                                    "$shortPlanLabel IS ACTIVE"
                                 } else {
-                                    "PAY VIA UPI (PHONEPE / GPAY) • $selectedPrice"
+                                    "PAY $shortPlanLabel • $selectedPrice (UPI)"
                                 },
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                             )
                         }
 

@@ -16,4 +16,10 @@
 local.properties
 .env
 debug.keystore
+*.jks
+*.keystore
+*.p12
+*.pem
+release-sha-fingerprints.txt
+*service-account*.json
 *-debug.log

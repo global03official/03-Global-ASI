@@ -279,11 +279,11 @@ fun SavedDeliverablesDialog(
                         }
 
                         Row {
-                            IconButton(onClick = { refreshVault() }, modifier = Modifier.size(34.dp)) {
-                                Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = CyberCyan)
+                            IconButton(onClick = { refreshVault() }) {
+                                Icon(imageVector = Icons.Default.Refresh, contentDescription = "Refresh", tint = CyberCyan, modifier = Modifier.size(22.dp))
                             }
-                            IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
-                                Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                            IconButton(onClick = onDismiss) {
+                                Icon(imageVector = Icons.Default.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(22.dp))
                             }
                         }
                     }

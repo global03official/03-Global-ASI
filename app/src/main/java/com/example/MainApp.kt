@@ -47,6 +47,7 @@ import com.example.viewmodel.AdViewModel
 import com.example.viewmodel.AsiViewModel
 import com.example.viewmodel.NavigationTab
 import com.example.viewmodel.PaymentViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun MainApp(
@@ -85,6 +86,11 @@ fun MainApp(
     val showEmergencySosDialog by viewModel.showEmergencySosDialog.collectAsState()
     val isBiometricVaultLockEnabled by viewModel.isBiometricVaultLockEnabled.collectAsState()
     val isScreenShieldEnabled by viewModel.isScreenShieldEnabled.collectAsState()
+    val pendingVipUnlockSpec by viewModel.pendingVipUnlockSpec.collectAsState()
+    val catalogAuditReport by viewModel.catalogAuditReport.collectAsState()
+    val currentVipTier by viewModel.currentSubscriptionTier.collectAsState()
+    val unlockedProTools by paymentViewModel.unlockedProToolKeys.collectAsState()
+    val isFounderUser = paymentViewModel.isVerifiedFounder
 
     val vaultAuthenticator = rememberSensitiveVaultAuthenticator()
     val sensitiveStudioVaultIds = remember { setOf("password_breach_vault", "encrypted_secret_vault") }
@@ -575,20 +581,66 @@ fun MainApp(
         )
     }
 
+    val activeTrialToolIds by viewModel.activeTrialToolIds.collectAsState()
+
+    @Composable
+    fun VipGuardedDialog(
+        toolId: String,
+        onDismiss: () -> Unit,
+        content: @Composable () -> Unit
+    ) {
+        val allowed = MasterToolAccessPolicy.isToolUnlocked(
+            toolId = toolId,
+            currentTier = currentVipTier,
+            unlockedProToolKeys = unlockedProTools,
+            isVerifiedFounder = isFounderUser
+        ) || (toolId in activeTrialToolIds)
+        val dismissWithTrialCleanup = {
+            viewModel.clearSessionTrial(toolId)
+            onDismiss()
+        }
+        if (allowed) {
+            content()
+        } else {
+            val spec = MasterToolAccessPolicy.specForTool(toolId)
+            if (spec != null) {
+                MasterToolUnlockDialog(
+                    spec = spec,
+                    viewModel = viewModel,
+                    paymentViewModel = paymentViewModel,
+                    onUnlockedAndOpenTool = { /* Auto-recomposes once unlocked or trial granted */ },
+                    onDismiss = dismissWithTrialCleanup
+                )
+            } else {
+                dismissWithTrialCleanup()
+            }
+        }
+    }
+
     // Neural Vision HUD Scanner Dialog
     if (showVisionDialog) {
-        NeuralVisionDialog(
-            viewModel = viewModel,
+        VipGuardedDialog(
+            toolId = "truthlens_pro",
             onDismiss = { viewModel.toggleNeuralVisionDialog(false) }
-        )
+        ) {
+            NeuralVisionDialog(
+                viewModel = viewModel,
+                onDismiss = { viewModel.toggleNeuralVisionDialog(false) }
+            )
+        }
     }
 
     // Mission Dispatcher Dialog
     if (showMissionDialog) {
-        AutonomousMissionDispatcherDialog(
-            viewModel = viewModel,
+        VipGuardedDialog(
+            toolId = MasterToolAccessPolicy.TOOL_ID_AI_WORK_AGENT,
             onDismiss = { viewModel.toggleMissionDispatcherDialog(false) }
-        )
+        ) {
+            AutonomousMissionDispatcherDialog(
+                viewModel = viewModel,
+                onDismiss = { viewModel.toggleMissionDispatcherDialog(false) }
+            )
+        }
     }
 
     // Founder Certificate & Equity Ledger Dialog
@@ -601,10 +653,15 @@ fun MainApp(
 
     // Live Market Terminal Dialog
     if (showLiveMarketTerminal) {
-        LiveMarketTerminalDialog(
-            viewModel = viewModel,
+        VipGuardedDialog(
+            toolId = "sovereign_financial",
             onDismiss = { viewModel.toggleLiveMarketTerminalDialog(false) }
-        )
+        ) {
+            LiveMarketTerminalDialog(
+                viewModel = viewModel,
+                onDismiss = { viewModel.toggleLiveMarketTerminalDialog(false) }
+            )
+        }
     }
 
     // Saved Deliverables & Export Vault Dialog
@@ -616,15 +673,30 @@ fun MainApp(
     }
 
     if (showSatelliteDialog) {
-        SatelliteConstellationDialog(viewModel = viewModel, onDismiss = { viewModel.toggleSatelliteDialog(false) })
+        VipGuardedDialog(
+            toolId = "satellite_defense_grid",
+            onDismiss = { viewModel.toggleSatelliteDialog(false) }
+        ) {
+            SatelliteConstellationDialog(viewModel = viewModel, onDismiss = { viewModel.toggleSatelliteDialog(false) })
+        }
     }
 
     if (showNeuralBciDialog) {
-        NeuralBciDialog(viewModel = viewModel, onDismiss = { viewModel.toggleNeuralBciDialog(false) })
+        VipGuardedDialog(
+            toolId = "quantum_bci_mind_uplink",
+            onDismiss = { viewModel.toggleNeuralBciDialog(false) }
+        ) {
+            NeuralBciDialog(viewModel = viewModel, onDismiss = { viewModel.toggleNeuralBciDialog(false) })
+        }
     }
 
     if (showWarRoomDialog) {
-        WarRoomDialog(viewModel = viewModel, onDismiss = { viewModel.toggleWarRoomDialog(false) })
+        VipGuardedDialog(
+            toolId = "multi_agent_war_room",
+            onDismiss = { viewModel.toggleWarRoomDialog(false) }
+        ) {
+            WarRoomDialog(viewModel = viewModel, onDismiss = { viewModel.toggleWarRoomDialog(false) })
+        }
     }
 
     if (showSoundSynthesizerDialog) {
@@ -632,23 +704,38 @@ fun MainApp(
     }
 
     if (showGlobeDialog) {
-        PlanetaryGlobeDialog(viewModel = viewModel, onDismiss = { viewModel.toggleGlobeDialog(false) })
+        VipGuardedDialog(
+            toolId = "climate_geoengineering_radar",
+            onDismiss = { viewModel.toggleGlobeDialog(false) }
+        ) {
+            PlanetaryGlobeDialog(viewModel = viewModel, onDismiss = { viewModel.toggleGlobeDialog(false) })
+        }
     }
 
     if (showSupremacyMatrixDialog) {
-        SupremacyMatrixDialog(viewModel = viewModel, onDismiss = { viewModel.toggleSupremacyMatrixDialog(false) })
+        VipGuardedDialog(
+            toolId = "quantum_intelligence",
+            onDismiss = { viewModel.toggleSupremacyMatrixDialog(false) }
+        ) {
+            SupremacyMatrixDialog(viewModel = viewModel, onDismiss = { viewModel.toggleSupremacyMatrixDialog(false) })
+        }
     }
 
     if (showBiometricVaultDialog) {
-        ProtectedSensitiveVaultHost(
-            vaultKey = "biometric_vault",
-            title = "03 Biometric Sovereign Vault",
-            subtitle = "Verify fingerprint or device PIN to unlock vault",
-            lockEnabled = isBiometricVaultLockEnabled,
-            authenticator = vaultAuthenticator,
-            onCancel = { viewModel.toggleBiometricVaultDialog(false) }
+        VipGuardedDialog(
+            toolId = "encrypted_secret_vault",
+            onDismiss = { viewModel.toggleBiometricVaultDialog(false) }
         ) {
-            CeoRetinaVaultDialog(viewModel = viewModel, onDismiss = { viewModel.toggleBiometricVaultDialog(false) })
+            ProtectedSensitiveVaultHost(
+                vaultKey = "biometric_vault",
+                title = "03 Biometric Sovereign Vault",
+                subtitle = "Verify fingerprint or device PIN to unlock vault",
+                lockEnabled = isBiometricVaultLockEnabled,
+                authenticator = vaultAuthenticator,
+                onCancel = { viewModel.toggleBiometricVaultDialog(false) }
+            ) {
+                CeoRetinaVaultDialog(viewModel = viewModel, onDismiss = { viewModel.toggleBiometricVaultDialog(false) })
+            }
         }
     }
 
@@ -666,6 +753,23 @@ fun MainApp(
         )
     }
 
+    catalogAuditReport?.let { auditReport ->
+        CatalogAuditResultDialog(
+            report = auditReport,
+            onDismiss = { viewModel.dismissCatalogAuditReport() }
+        )
+    }
+
+    pendingVipUnlockSpec?.let { spec ->
+        MasterToolUnlockDialog(
+            spec = spec,
+            viewModel = viewModel,
+            paymentViewModel = paymentViewModel,
+            onUnlockedAndOpenTool = { viewModel.completeVipUnlockDialog() },
+            onDismiss = { viewModel.dismissVipUnlockDialog() }
+        )
+    }
+
     // 03 AdExchange Paid Sponsored Ads Dialog
     if (showAdExchange) {
         AdExchangeDialog(
@@ -676,9 +780,59 @@ fun MainApp(
         )
     }
 
-    val currentVipTier by viewModel.currentSubscriptionTier.collectAsState()
-    val unlockedProTools by paymentViewModel.unlockedProToolKeys.collectAsState()
-    val isFounderUser = paymentViewModel.isVerifiedFounder
+    // Strict 18+ Profile Setup Gate (Name + Date of Birth mandatory after Google Sign-In)
+    val accountProfileState by paymentViewModel.accountProfileState.collectAsState()
+    val accountBusy by paymentViewModel.isBusy.collectAsState()
+    val mainScope = rememberCoroutineScope()
+    val needsRegistrationState = accountProfileState as? com.example.data.AccountProfileState.NeedsRegistration
+    if (needsRegistrationState != null) {
+        AdultAccountRegistrationDialog(
+            email = needsRegistrationState.email,
+            initialFullName = needsRegistrationState.suggestedName,
+            isEditMode = false,
+            isBusy = accountBusy,
+            onSaveProfile = { fullName, day, month, year, onSuccess, onError ->
+                paymentViewModel.saveVerifiedAdultProfile(
+                    fullName = fullName,
+                    dayStr = day,
+                    monthStr = month,
+                    yearStr = year,
+                    onSuccess = onSuccess,
+                    onError = onError
+                )
+            },
+            onSignOutUnderageOrCancel = {
+                mainScope.launch {
+                    val firebaseAuth = com.example.auth.GoogleAuthHelper.getFirebaseAuthOrNull(context)
+                    if (firebaseAuth != null) {
+                        com.example.auth.GoogleAuthHelper.signOutCompletely(context, firebaseAuth)
+                    }
+                }
+            }
+        )
+    }
+
+    // First-launch DPDP Data & Permission Consent Notice (India DPDP Act & Multi-Store Compliance)
+    var hasAcceptedDpdpConsent by remember { mutableStateOf(DpdpConsentStorage.hasAcceptedConsent(context)) }
+    var dpdpLegalTabToPreview by remember { mutableStateOf<LegalPolicyTab?>(null) }
+
+    if (!hasAcceptedDpdpConsent && needsRegistrationState == null) {
+        DpdpConsentDialog(
+            onOpenPrivacyPolicy = { dpdpLegalTabToPreview = LegalPolicyTab.PRIVACY },
+            onOpenTermsAndGrievance = { dpdpLegalTabToPreview = LegalPolicyTab.GRIEVANCE },
+            onAcceptAndContinue = {
+                DpdpConsentStorage.recordConsentAccepted(context)
+                hasAcceptedDpdpConsent = true
+            }
+        )
+    }
+
+    dpdpLegalTabToPreview?.let { tab ->
+        OfficialPrivacyPolicyDialog(
+            initialTab = tab,
+            onDismiss = { dpdpLegalTabToPreview = null }
+        )
+    }
 
     // Studio Modals (Photo / Video / Generic) — Globally Protected by VIP Policy (no Orb/Hub bypass)
     if (showPhotoEditor || activeStudioModal?.id == "photo_studio") {
@@ -733,7 +887,12 @@ fun MainApp(
         }
     } else {
         activeStudioModal?.let { modalFactory ->
-            val modalAllowed = MasterToolAccessPolicy.isToolUnlocked(modalFactory.id, currentVipTier, unlockedProTools, isFounderUser)
+            val modalAllowed = MasterToolAccessPolicy.isToolUnlocked(modalFactory.id, currentVipTier, unlockedProTools, isFounderUser) ||
+                (modalFactory.id in activeTrialToolIds)
+            val closeModalWithTrialCleanup = {
+                viewModel.clearSessionTrial(modalFactory.id)
+                viewModel.closeStudioModal()
+            }
             if (modalAllowed) {
                 if (modalFactory.id in sensitiveStudioVaultIds) {
                     ProtectedSensitiveVaultHost(
@@ -742,19 +901,19 @@ fun MainApp(
                         subtitle = "Verify fingerprint or device PIN to access secret vault",
                         lockEnabled = isBiometricVaultLockEnabled,
                         authenticator = vaultAuthenticator,
-                        onCancel = { viewModel.closeStudioModal() }
+                        onCancel = closeModalWithTrialCleanup
                     ) {
                         GenericStudioModal(
                             factory = modalFactory,
                             viewModel = viewModel,
-                            onDismiss = { viewModel.closeStudioModal() }
+                            onDismiss = closeModalWithTrialCleanup
                         )
                     }
                 } else {
                     GenericStudioModal(
                         factory = modalFactory,
                         viewModel = viewModel,
-                        onDismiss = { viewModel.closeStudioModal() }
+                        onDismiss = closeModalWithTrialCleanup
                     )
                 }
             } else {
@@ -763,8 +922,8 @@ fun MainApp(
                         spec = spec,
                         viewModel = viewModel,
                         paymentViewModel = paymentViewModel,
-                        onUnlockedAndOpenTool = { /* Auto-recomposes into GenericStudioModal once unlocked */ },
-                        onDismiss = { viewModel.closeStudioModal() }
+                        onUnlockedAndOpenTool = { /* Auto-recomposes into GenericStudioModal once unlocked or trial granted */ },
+                        onDismiss = closeModalWithTrialCleanup
                     )
                 }
             }

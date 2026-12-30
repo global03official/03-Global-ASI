@@ -33,16 +33,16 @@ object FactoryData {
             id = "photo_studio",
             title = "03 Photo Studio",
             categoryTag = "Photo & Video",
-            badgeText = "31 TOOLS",
-            description = "Studio photo editor with 31 deduplicated tools from PicsArt & Photo Editor Pro: Tools, Crop, Filter, Adjust, Effects, Retouch, Beautify, Remove BG, Sticker, Text, Add Photo...",
+            badgeText = "18+17 TOOLS",
+            description = "Studio photo editor with 18 main tools (Crop, Filter, Adjust, ToonTap, Beautify, Remove, Add, Frame, Fit, Templates, Text, Sticker, Blur, Draw, Enhancer, Cutout, Body, Effect) + 17 Adjust sub-tools.",
             iconType = "photo"
         ),
         FactoryItem(
             id = "video_studio",
             title = "03 Video Studio",
             categoryTag = "Photo & Video",
-            badgeText = "30 TOOLS",
-            description = "High-speed 4K temporal video editor: TRIM, MUSIC, FILTER, EFFECT, TEXT, STICKER, PIP, TEMPLATE, SPEED, ENHANCE, CAPTIONS, BG, RECORD, VOLUME, ROTATE, FLIP...",
+            badgeText = "19+16 TOOLS",
+            description = "High-speed 4K temporal video editor with 19 main tools (Trim, Delete, Music, Filter, Effect, Text, Sticker, PIP, Template, Speed, Enhance, Captions, BG, AI Trim, Record, Volume, Rotate, Flip, Crop) + 16 Adjust sub-tools.",
             iconType = "video"
         ),
         FactoryItem(

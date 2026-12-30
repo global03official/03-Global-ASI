@@ -8,7 +8,9 @@ import com.example.billing.PaytmGatewayClient
 import com.example.billing.PaytmHealthResponse
 import com.example.billing.PaytmInitiateResponse
 import com.example.billing.PaytmVerifyResponse
+import com.example.data.AccountProfileState
 import com.example.data.AdPackageTier
+import com.example.data.DeleteAccountOutcome
 import com.example.data.DirectPayoutRepository
 import com.example.data.OwnerPayoutConfig
 import com.example.data.PaymentItemType
@@ -18,6 +20,8 @@ import com.example.data.SponsoredAdRepository
 import com.example.data.SubscriptionEntitlementEvaluator
 import com.example.data.SubscriptionEntitlementSnapshot
 import com.example.data.SubscriptionTier
+import com.example.data.UserAccountProfile
+import com.example.data.UserProfileRepository
 import com.example.util.MonotonicTimeGuard
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -38,7 +42,9 @@ class PaymentViewModel(
     val currentUserId: String?,
     val userEmail: String?,
     val isEmailVerified: Boolean,
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val profileRepository: UserProfileRepository? = null,
+    val userDisplayName: String? = null
 ) : ViewModel() {
 
     private val _clockMillis = MutableStateFlow(
@@ -79,6 +85,29 @@ class PaymentViewModel(
         get() = isSignedIn &&
             isEmailVerified &&
             userEmail.equals(SponsoredAdRepository.FOUNDER_EMAIL, ignoreCase = true)
+
+    val accountProfileState: StateFlow<AccountProfileState> = if (profileRepository != null && !currentUserId.isNullOrBlank()) {
+        profileRepository.observeOwnProfile(
+            userId = currentUserId,
+            email = userEmail.orEmpty(),
+            suggestedName = userDisplayName.orEmpty()
+        ).catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing 18+ account profile", firestoreError ?: error)
+            emit(AccountProfileState.Error((firestoreError ?: error).message ?: "Unable to verify 18+ account profile."))
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+            initialValue = profileRepository.getCachedProfile(currentUserId)
+                ?.let { AccountProfileState.Registered(it) }
+                ?: AccountProfileState.Loading
+        )
+    } else {
+        MutableStateFlow<AccountProfileState>(AccountProfileState.SignedOut).asStateFlow()
+    }
 
     val ownerPayoutConfig: StateFlow<OwnerPayoutConfig> = if (repository != null) {
         repository.observeOwnerPayoutConfig()
@@ -415,6 +444,62 @@ class PaymentViewModel(
             proof.itemTypeEnum == PaymentItemType.SPONSORED_AD &&
                 proof.statusEnum.isUnlocked &&
                 proof.itemKey == pkg.wireValue
+        }
+    }
+
+    fun saveVerifiedAdultProfile(
+        fullName: String,
+        dayStr: String,
+        monthStr: String,
+        yearStr: String,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val repo = profileRepository
+        if (repo == null || !isSignedIn) {
+            onError("Google Sign-In required before saving 18+ account profile.")
+            return
+        }
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repo.saveVerifiedAdultProfile(
+                fullName = fullName,
+                dayStr = dayStr,
+                monthStr = monthStr,
+                yearStr = yearStr
+            )
+            _isBusy.value = false
+            result.onSuccess {
+                _actionMessage.value = "18+ Account Verified & Active!"
+                onSuccess()
+            }.onFailure { err ->
+                onError(err.message ?: "Failed to save 18+ profile.")
+            }
+        }
+    }
+
+    fun clearProfileCacheOnSignOut() {
+        profileRepository?.clearCachedProfile()
+    }
+
+    fun deleteAccountPermanently(
+        onOutcome: (DeleteAccountOutcome) -> Unit
+    ) {
+        val repo = profileRepository
+        if (repo == null || !isSignedIn) {
+            onOutcome(DeleteAccountOutcome.Failed("No signed-in account found."))
+            return
+        }
+        if (_isBusy.value) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val outcome = repo.deleteAccountPermanently()
+            _isBusy.value = false
+            if (outcome is DeleteAccountOutcome.Deleted) {
+                _actionMessage.value = "Account and personal data permanently deleted."
+            }
+            onOutcome(outcome)
         }
     }
 

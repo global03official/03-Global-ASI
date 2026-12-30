@@ -16,6 +16,9 @@ import com.example.auth.GoogleAuthHelper
 import com.example.auth.authStateFlow
 import com.example.data.DirectPayoutRepository
 import com.example.data.SponsoredAdRepository
+import com.example.data.UserDailyQuotaRepository
+import com.example.data.UserProfileRepository
+import com.example.data.UserVipTrialRepository
 import com.example.ui.theme.Asi03Theme
 import com.example.viewmodel.AdViewModel
 import com.example.viewmodel.AsiViewModel
@@ -65,12 +68,15 @@ class MainActivity : ComponentActivity() {
                                 "APPLICATION_KEY missing from CreationExtras"
                             }
                             val repo = runCatching { DirectPayoutRepository.create(app) }.getOrNull()
+                            val profileRepo = runCatching { UserProfileRepository.create(app) }.getOrNull()
                             PaymentViewModel(
                                 repository = repo,
                                 currentUserId = user?.uid,
                                 userEmail = user?.email,
                                 isEmailVerified = user?.isEmailVerified == true,
-                                appContext = app.applicationContext
+                                appContext = app.applicationContext,
+                                profileRepository = profileRepo,
+                                userDisplayName = user?.displayName
                             )
                         }
                     }
@@ -78,6 +84,29 @@ class MainActivity : ComponentActivity() {
                 val verifiedUpiTier by paymentViewModel.highestVerifiedVipTier.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(verifiedUpiTier) {
                     asiViewModel.syncDirectUpiTier(verifiedUpiTier)
+                }
+
+                val appContext = applicationContext
+                val quotaRepository = remember(user?.uid) {
+                    if (user != null) {
+                        runCatching { UserDailyQuotaRepository.create(appContext) }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(user?.uid, quotaRepository) {
+                    asiViewModel.bindSignedInQuotaUser(user?.uid, quotaRepository)
+                }
+
+                val trialRepository = remember(user?.uid) {
+                    if (user != null) {
+                        runCatching { UserVipTrialRepository.create(appContext) }.getOrNull()
+                    } else {
+                        null
+                    }
+                }
+                androidx.compose.runtime.LaunchedEffect(user?.uid, trialRepository) {
+                    asiViewModel.bindSignedInTrialUser(user?.uid, trialRepository)
                 }
 
                 MainApp(

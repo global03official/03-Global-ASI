@@ -796,10 +796,16 @@ fun FactoriesScreen(
                                     rawUrl.all { it.isDigit() || it == '+' || it == '-' || it == ' ' } -> "tel:$rawUrl"
                                     else -> "https://$rawUrl"
                                 }
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalizedUri)))
-                                }.onFailure {
-                                    Toast.makeText(context, "Contact: $rawUrl", Toast.LENGTH_SHORT).show()
+                                val parsedUri = Uri.parse(normalizedUri)
+                                val scheme = parsedUri.scheme?.lowercase()
+                                if (scheme == "http" || scheme == "https" || scheme == "tel") {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, parsedUri))
+                                    }.onFailure {
+                                        Toast.makeText(context, "Contact: $rawUrl", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    Toast.makeText(context, "Unsupported link format", Toast.LENGTH_SHORT).show()
                                 }
                             } else {
                                 Toast.makeText(context, "${ad.advertiserName}: ${ad.headline}", Toast.LENGTH_SHORT).show()
@@ -947,7 +953,7 @@ fun FactoriesScreen(
                         Text(text = "Photo\nStudio", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (isPhotoUnlocked) "31 Pro\nTools &\nExport" else "👑 Creator Pro\n₹299",
+                            text = if (isPhotoUnlocked) "18 Tools\n+17 Adjust\n& Export" else "👑 Creator Pro\n₹299",
                             color = if (isPhotoUnlocked) CyberCyan else Color(0xFFFACC15),
                             fontSize = 10.5.sp,
                             fontWeight = if (isPhotoUnlocked) FontWeight.Normal else FontWeight.Bold,
@@ -985,7 +991,7 @@ fun FactoriesScreen(
                         Text(text = "Video\nStudio", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, lineHeight = 16.sp)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (isVideoUnlocked) "30 Pro\nTools &\n4K Render" else "👑 Creator Pro\n₹299",
+                            text = if (isVideoUnlocked) "19 Tools\n+16 Adjust\n4K Render" else "👑 Creator Pro\n₹299",
                             color = if (isVideoUnlocked) Color(0xFFA78BFA) else Color(0xFFFACC15),
                             fontSize = 10.5.sp,
                             fontWeight = if (isVideoUnlocked) FontWeight.Normal else FontWeight.Bold,
@@ -1179,16 +1185,17 @@ fun FactoriesScreen(
 
                     Button(
                         onClick = {
-                            isAudited = !isAudited
                             CyberSoundEngine.playQuantumPulse(context)
+                            val report = viewModel.runCatalogSelfAudit()
+                            isAudited = report.allPassed
                         },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyberCyan,
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                        modifier = Modifier.height(34.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
                     ) {
                         Text(
                             text = if (isAudited) "Audited 100%" else "Scan All →",

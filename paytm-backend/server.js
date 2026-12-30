@@ -5,8 +5,45 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const PaytmChecksum = require("paytmchecksum");
 
 const app = express();
+app.disable("x-powered-by");
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 app.use(express.json({ limit: "64kb" }));
 app.use(express.urlencoded({ extended: true, limit: "64kb" }));
+
+// Bounded sliding-window rate limiter (anti-bot / burst protection per IP)
+const rateBuckets = new Map();
+function createRateLimiter({ maxRequests, windowMs, name }) {
+  return (req, res, next) => {
+    const now = Date.now();
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+    const ip = forwarded || req.ip || req.socket?.remoteAddress || "unknown";
+    const key = `${name}:${ip}`;
+    const recent = (rateBuckets.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      res.setHeader("Retry-After", String(Math.ceil(windowMs / 1000)));
+      return res.status(429).json({ ok: false, error: "Too many requests. Please retry shortly." });
+    }
+    recent.push(now);
+    rateBuckets.set(key, recent);
+    if (rateBuckets.size > 5000) {
+      for (const [k, list] of rateBuckets.entries()) {
+        if (!list.length || now - list[list.length - 1] >= windowMs) {
+          rateBuckets.delete(k);
+        }
+      }
+    }
+    return next();
+  };
+}
+const initiateLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000, name: "init" });
+const callbackLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000, name: "cb" });
+const verifyLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000, name: "verify" });
 
 const PORT = Number(process.env.PORT || 8080);
 const PAYTM_MID = (process.env.PAYTM_MID || "sIuiDe59923479807212").trim();
@@ -63,21 +100,44 @@ function computeProfileId(uid) {
   return `ASI03-${eightDigits}`;
 }
 
+function escapeHtml(raw) {
+  return String(raw || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isValidOrderId(orderId) {
+  return /^ASI03PG[0-9A-F]{12,32}$/i.test(String(orderId || ""));
+}
+
 function resolveExpectedAmountInr(itemType, itemKey, requestedDepositAmount) {
   if (itemType === "DIRECT_DEPOSIT") {
     const amt = Math.trunc(Number(requestedDepositAmount || 0));
     if (!Number.isFinite(amt) || amt < 1 || amt > 500000) return null;
     return amt;
   }
+  if (!Object.prototype.hasOwnProperty.call(ITEM_PRICE_CATALOG, itemType)) return null;
   const map = ITEM_PRICE_CATALOG[itemType];
-  if (!map) return null;
-  return map[itemKey] || null;
+  if (!Object.prototype.hasOwnProperty.call(map, itemKey)) return null;
+  const amt = map[itemKey];
+  return typeof amt === "number" && Number.isFinite(amt) && amt > 0 ? amt : null;
 }
 
 function getBaseUrl(req) {
   if (PUBLIC_BASE_URL) return PUBLIC_BASE_URL;
-  const proto = req.headers["x-forwarded-proto"] || req.protocol || "https";
-  return `${proto}://${req.get("host")}`;
+  const rawHost = String(req.get("host") || "").trim();
+  if (!/^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(rawHost)) {
+    throw new Error("PUBLIC_BASE_URL must be configured or a valid Host header supplied.");
+  }
+  const protoHeader = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const proto = protoHeader === "http" ? "http" : "https";
+  return `${proto}://${rawHost}`;
 }
 
 async function authenticateFirebaseUser(req, res, next) {
@@ -129,8 +189,12 @@ async function fetchAndVerifyPaytmOrderStatus(orderId, expectedAmountInr) {
   const bankTxnId = String(body.bankTxnId || "");
   const paymentMode = String(body.paymentMode || "Paytm Gateway");
 
+  const responseOrderId = String(body.orderId || "");
+  const responseMid = String(body.mid || "");
   const isSuccess =
     resultStatus === "TXN_SUCCESS" &&
+    (!responseOrderId || responseOrderId === orderId) &&
+    (!responseMid || responseMid === PAYTM_MID) &&
     Number.isFinite(paidAmount) &&
     paidAmount >= Number(expectedAmountInr);
 
@@ -157,7 +221,7 @@ app.get("/health", (_req, res) => {
 });
 
 // 1. Authenticated user initiates a server-signed Paytm transaction
-app.post("/api/paytm/initiate", authenticateFirebaseUser, async (req, res) => {
+app.post("/api/paytm/initiate", initiateLimiter, authenticateFirebaseUser, async (req, res) => {
   try {
     if (!PAYTM_MERCHANT_KEY) {
       return res.status(503).json({
@@ -180,7 +244,7 @@ app.post("/api/paytm/initiate", authenticateFirebaseUser, async (req, res) => {
       return res.status(400).json({ ok: false, error: "Invalid itemType or itemKey." });
     }
 
-    const orderId = `ASI03PG${Date.now()}${Math.floor(100 + Math.random() * 900)}`;
+    const orderId = `ASI03PG${Date.now()}${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
     const baseUrl = getBaseUrl(req);
     const callbackUrl = `${baseUrl}/api/paytm/callback`;
 
@@ -259,7 +323,7 @@ app.post("/api/paytm/initiate", authenticateFirebaseUser, async (req, res) => {
     });
   } catch (err) {
     console.error("Initiate error:", err);
-    return res.status(500).json({ ok: false, error: err.message || "Internal server error" });
+    return res.status(500).json({ ok: false, error: "Could not start payment session." });
   }
 });
 
@@ -302,9 +366,10 @@ app.get("/api/paytm/checkout", (req, res) => {
 });
 
 // 3. Paytm Server Callback / Webhook -> verifies checksum + calls Paytm v3/order/status -> auto-approves Firestore!
-app.post("/api/paytm/callback", async (req, res) => {
+app.post("/api/paytm/callback", callbackLimiter, async (req, res) => {
   const body = req.body || {};
-  const orderId = String(body.ORDERID || "").trim();
+  const rawOrderId = String(body.ORDERID || "").trim();
+  const orderId = rawOrderId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
   const checksum = String(body.CHECKSUMHASH || "");
 
   let verifiedChecksum = false;
@@ -325,39 +390,47 @@ app.post("/api/paytm/callback", async (req, res) => {
   let finalStatus = "PENDING_REVIEW";
   let statusMessage = "Payment received. Please return to 03 Global ASI.";
 
-  if (orderId) {
+  if (orderId && isValidOrderId(orderId)) {
     const docRef = db.collection("payment_proofs").doc(orderId);
     const snap = await docRef.get();
     if (snap.exists) {
       const existing = snap.data() || {};
-      const statusCheck = await fetchAndVerifyPaytmOrderStatus(
-        orderId,
-        existing.amountInr || 1
-      );
-
-      if (statusCheck.isSuccess && (verifiedChecksum || !checksum)) {
+      if (existing.verificationStatus === "APPROVED") {
         finalStatus = "APPROVED";
-        statusMessage = "Payment Confirmed! Your 03 Global ASI VIP Plan is now ACTIVE.";
-        const utrDigits = statusCheck.bankTxnId.replace(/\D/g, "").slice(0, 12);
-        await docRef.update({
-          verificationStatus: "APPROVED",
-          reviewedByEmail: "paytm-gateway-auto@03globalasi.com",
-          upiTxnId: statusCheck.txnId || existing.upiTxnId || "",
-          utrNumber: utrDigits.length === 12 ? utrDigits : existing.utrNumber || "",
-          paymentApp: `Paytm ${statusCheck.paymentMode}`.slice(0, 40),
-          proofNote: `Auto-verified via Paytm Gateway (Txn: ${statusCheck.txnId})`,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        statusMessage = "Payment Confirmed! Your 03 Global ASI VIP Plan is already ACTIVE.";
       } else {
-        finalStatus = statusCheck.resultStatus === "PENDING" ? "PENDING_REVIEW" : "REJECTED";
-        statusMessage =
-          statusCheck.resultMsg || "Payment was not completed. Please return to app and retry.";
-        if (finalStatus === "REJECTED") {
+        const statusCheck = await fetchAndVerifyPaytmOrderStatus(
+          orderId,
+          existing.amountInr || 1
+        );
+
+        if (statusCheck.isSuccess && verifiedChecksum) {
+          finalStatus = "APPROVED";
+          statusMessage = "Payment Confirmed! Your 03 Global ASI VIP Plan is now ACTIVE.";
+          const utrDigits = statusCheck.bankTxnId.replace(/\D/g, "").slice(0, 12);
           await docRef.update({
-            verificationStatus: "REJECTED",
-            proofNote: statusMessage.slice(0, 200),
+            verificationStatus: "APPROVED",
+            reviewedByEmail: "paytm-gateway-auto@03globalasi.com",
+            upiTxnId: statusCheck.txnId || existing.upiTxnId || "",
+            utrNumber: utrDigits.length === 12 ? utrDigits : existing.utrNumber || "",
+            paymentApp: `Paytm ${statusCheck.paymentMode}`.slice(0, 40),
+            proofNote: `Auto-verified via Paytm Gateway (Txn: ${statusCheck.txnId})`,
             updatedAt: FieldValue.serverTimestamp(),
           });
+        } else if (verifiedChecksum) {
+          finalStatus = statusCheck.resultStatus === "PENDING" ? "PENDING_REVIEW" : "REJECTED";
+          statusMessage =
+            statusCheck.resultMsg || "Payment was not completed. Please return to app and retry.";
+          if (finalStatus === "REJECTED") {
+            await docRef.update({
+              verificationStatus: "REJECTED",
+              proofNote: String(statusMessage).slice(0, 200),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+        } else {
+          finalStatus = "PENDING_REVIEW";
+          statusMessage = "Callback signature unverified. Please confirm status inside 03 Global ASI.";
         }
       }
     }
@@ -366,6 +439,9 @@ app.post("/api/paytm/callback", async (req, res) => {
   const returnAppUrl = `asi03://paytm-return?orderId=${encodeURIComponent(
     orderId
   )}&status=${encodeURIComponent(finalStatus)}`;
+  const safeMessage = escapeHtml(String(statusMessage).slice(0, 200));
+  const safeOrderId = escapeHtml(orderId);
+  const safeReturnHref = escapeHtml(returnAppUrl);
 
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   return res.send(`<!DOCTYPE html>
@@ -382,24 +458,24 @@ app.post("/api/paytm/callback", async (req, res) => {
 <body>
   <div class="card">
     <h2>${finalStatus === "APPROVED" ? "✅ VIP Unlocked Automatically!" : "⏳ Payment Status Updated"}</h2>
-    <p>${statusMessage}</p>
-    <p style="font-size:12px;color:#94a3b8;">Order ID: ${orderId}</p>
-    <a class="btn" href="${returnAppUrl}">Return to 03 Global ASI</a>
+    <p>${safeMessage}</p>
+    <p style="font-size:12px;color:#94a3b8;">Order ID: ${safeOrderId}</p>
+    <a class="btn" href="${safeReturnHref}">Return to 03 Global ASI</a>
   </div>
   <script>
-    setTimeout(function(){ window.location.href = "${returnAppUrl}"; }, 800);
+    setTimeout(function(){ window.location.href = ${JSON.stringify(returnAppUrl)}; }, 800);
   </script>
 </body>
 </html>`);
 });
 
 // 4. App-side instant backup verification on resume (checks Paytm server status directly)
-app.post("/api/paytm/verify-order", authenticateFirebaseUser, async (req, res) => {
+app.post("/api/paytm/verify-order", verifyLimiter, authenticateFirebaseUser, async (req, res) => {
   try {
     const uid = req.firebaseUser.uid;
     const orderId = String(req.body.orderId || "").trim();
-    if (!orderId) {
-      return res.status(400).json({ ok: false, error: "orderId is required" });
+    if (!orderId || !isValidOrderId(orderId)) {
+      return res.status(400).json({ ok: false, error: "Valid orderId is required" });
     }
 
     const docRef = db.collection("payment_proofs").doc(orderId);
@@ -452,7 +528,119 @@ app.post("/api/paytm/verify-order", authenticateFirebaseUser, async (req, res) =
     });
   } catch (err) {
     console.error("Verify error:", err);
-    return res.status(500).json({ ok: false, error: err.message || "Verification failed" });
+    return res.status(500).json({ ok: false, error: "Verification failed" });
+  }
+});
+
+const VALID_AD_CATEGORIES = new Set([
+  "SHOPPING_MALL",
+  "MEDICAL",
+  "CREATOR",
+  "BUSINESS_SHOP",
+  "APP_SOFTWARE",
+]);
+const adsPublishLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000, name: "ad_pub" });
+
+function isSafeAdActionUrl(rawUrl) {
+  const url = String(rawUrl || "").trim();
+  if (!url) return true;
+  if (url.length > 300) return false;
+  return /^(https?:\/\/[^\s]+|tel:[0-9+\-\s]{5,24}|[0-9+\-\s]{5,24}|[A-Za-z0-9.-]+\.[A-Za-z]{2,}(\/[^\s]*)?)$/.test(url);
+}
+
+// 5. Server-verified Paid Ad Publisher (prevents fake playOrderId & double-redemption)
+app.post("/api/ads/publish-verified", adsPublishLimiter, authenticateFirebaseUser, async (req, res) => {
+  try {
+    const uid = req.firebaseUser.uid;
+    const proofId = String(req.body.proofId || "").trim();
+    const advertiserName = String(req.body.advertiserName || "").trim();
+    const category = String(req.body.category || "").trim();
+    const headline = String(req.body.headline || "").trim();
+    const description = String(req.body.description || "").trim();
+    const actionUrl = String(req.body.actionUrl || "").trim();
+    const ctaLabel = String(req.body.ctaLabel || "").trim();
+
+    if (!proofId || !/^[a-zA-Z0-9_-]{3,128}$/.test(proofId)) {
+      return res.status(400).json({ ok: false, error: "Valid proofId is required." });
+    }
+    if (advertiserName.length < 2 || advertiserName.length > 60) {
+      return res.status(400).json({ ok: false, error: "advertiserName must be 2-60 characters." });
+    }
+    if (!VALID_AD_CATEGORIES.has(category)) {
+      return res.status(400).json({ ok: false, error: "Invalid ad category." });
+    }
+    if (headline.length < 3 || headline.length > 80) {
+      return res.status(400).json({ ok: false, error: "headline must be 3-80 characters." });
+    }
+    if (description.length < 5 || description.length > 200) {
+      return res.status(400).json({ ok: false, error: "description must be 5-200 characters." });
+    }
+    if (!isSafeAdActionUrl(actionUrl)) {
+      return res.status(400).json({ ok: false, error: "Invalid or unsafe actionUrl." });
+    }
+    if (ctaLabel.length < 2 || ctaLabel.length > 24) {
+      return res.status(400).json({ ok: false, error: "ctaLabel must be 2-24 characters." });
+    }
+
+    const proofRef = db.collection("payment_proofs").doc(proofId);
+    const adId = `ad_${proofId}`.slice(0, 128);
+    const adRef = db.collection("sponsored_ads").doc(adId);
+
+    const outcome = await db.runTransaction(async (tx) => {
+      const proofSnap = await tx.get(proofRef);
+      if (!proofSnap.exists) {
+        return { status: 404, error: "Payment proof not found." };
+      }
+      const proof = proofSnap.data() || {};
+      if (proof.userId !== uid) {
+        return { status: 403, error: "Payment proof belongs to another account." };
+      }
+      if (proof.itemType !== "SPONSORED_AD") {
+        return { status: 400, error: "Payment proof is not for a sponsored ad." };
+      }
+      if (proof.verificationStatus !== "APPROVED") {
+        return { status: 402, error: "Payment proof is not verified yet." };
+      }
+      if (proof.adPublished === true) {
+        return { status: 409, error: "This payment proof was already used to publish an ad." };
+      }
+      const expectedAmount = resolveExpectedAmountInr("SPONSORED_AD", proof.itemKey, 0);
+      if (!expectedAmount || Number(proof.amountInr) !== expectedAmount) {
+        return { status: 400, error: "Verified proof amount does not match ad package price." };
+      }
+
+      tx.set(adRef, {
+        userId: uid,
+        advertiserName,
+        category,
+        headline,
+        description,
+        actionUrl,
+        ctaLabel,
+        packageTier: proof.itemKey,
+        amountPaidInr: expectedAmount,
+        playOrderId: `PROOF_${proofId}`,
+        status: "ACTIVE",
+        clicks: 0,
+        impressions: 0,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      tx.update(proofRef, {
+        adPublished: true,
+        publishedAdId: adId,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return { status: 200, adId };
+    });
+
+    if (outcome.status !== 200) {
+      return res.status(outcome.status).json({ ok: false, error: outcome.error });
+    }
+    return res.json({ ok: true, adId: outcome.adId, status: "ACTIVE" });
+  } catch (err) {
+    console.error("Publish verified ad error:", err);
+    return res.status(500).json({ ok: false, error: "Could not publish verified ad." });
   }
 });
 

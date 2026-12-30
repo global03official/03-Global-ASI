@@ -104,4 +104,51 @@ class MasterToolPricingTest {
         assertTrue(MasterToolAccessPolicy.isToolUnlocked("supreme_legal_arbiter", SubscriptionTier.SOVEREIGN_VIP, emptySet(), false))
         assertTrue(MasterToolAccessPolicy.isToolUnlocked("market_oracle_factory", SubscriptionTier.SOVEREIGN_VIP, emptySet(), false))
     }
+
+    @Test
+    fun allVipCommandPanelsLockOnFreeAndRelockAfter28Days() {
+        val sovereignPanelTools = listOf(
+            "multi_agent_war_room",
+            "satellite_defense_grid",
+            "quantum_bci_mind_uplink",
+            "climate_geoengineering_radar",
+            "quantum_intelligence",
+            "sovereign_financial",
+            "truthlens_pro",
+            "truthlens_lie"
+        )
+        sovereignPanelTools.forEach { toolId ->
+            assertNotNull("Spec must exist for $toolId", MasterToolAccessPolicy.specForTool(toolId))
+            assertFalse("$toolId must lock on FREE", MasterToolAccessPolicy.isToolUnlocked(toolId, SubscriptionTier.FREE, emptySet(), false))
+            assertFalse("$toolId must lock on AGENT_PRO", MasterToolAccessPolicy.isToolUnlocked(toolId, SubscriptionTier.AGENT_PRO, emptySet(), false))
+            assertTrue("$toolId unlocks on SOVEREIGN_VIP", MasterToolAccessPolicy.isToolUnlocked(toolId, SubscriptionTier.SOVEREIGN_VIP, emptySet(), false))
+        }
+
+        // Biometric Vault locks on FREE, unlocks on CREATOR_PRO; Mission Dispatcher locks on CREATOR_PRO, unlocks on AGENT_PRO
+        assertFalse(MasterToolAccessPolicy.isToolUnlocked("encrypted_secret_vault", SubscriptionTier.FREE, emptySet(), false))
+        assertTrue(MasterToolAccessPolicy.isToolUnlocked("encrypted_secret_vault", SubscriptionTier.CREATOR_PRO, emptySet(), false))
+        assertFalse(MasterToolAccessPolicy.isToolUnlocked(MasterToolAccessPolicy.TOOL_ID_AI_WORK_AGENT, SubscriptionTier.CREATOR_PRO, emptySet(), false))
+        assertTrue(MasterToolAccessPolicy.isToolUnlocked(MasterToolAccessPolicy.TOOL_ID_AI_WORK_AGENT, SubscriptionTier.AGENT_PRO, emptySet(), false))
+
+        // Proof-driven 28-day expiry re-locks VIP command panels cleanly
+        val paidAt = 1_700_000_000_000L
+        val ts = com.google.firebase.Timestamp(java.util.Date(paidAt))
+        val proof = PaymentProof(
+            id = "proof_vip_1",
+            userId = "user_1",
+            itemType = PaymentItemType.VIP_PLAN.wireValue,
+            itemKey = SubscriptionTier.SOVEREIGN_VIP.name,
+            verificationStatus = PaymentVerificationStatus.AUTO_VERIFIED.wireValue,
+            createdAt = ts,
+            updatedAt = ts
+        )
+        val day27 = paidAt + (27L * 24L * 60L * 60L * 1000L)
+        val day28 = paidAt + PaymentProof.VALIDITY_MILLIS
+        assertTrue(proof.isWithin28DayValidity(day27))
+        assertFalse(proof.isWithin28DayValidity(day28))
+        assertTrue(proof.isExpiredAfter28Days(day28))
+        val effectiveTierDay28 = if (proof.isWithin28DayValidity(day28)) SubscriptionTier.SOVEREIGN_VIP else SubscriptionTier.FREE
+        assertFalse(MasterToolAccessPolicy.isToolUnlocked("multi_agent_war_room", effectiveTierDay28, emptySet(), false))
+        assertFalse(MasterToolAccessPolicy.isToolUnlocked("sovereign_financial", effectiveTierDay28, emptySet(), false))
+    }
 }

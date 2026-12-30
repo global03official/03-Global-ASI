@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,7 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.widget.Toast
 import com.example.components.videostudio.VideoClipItem
@@ -108,6 +110,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontWeight
@@ -873,6 +876,7 @@ fun VideoStudioSection(
     var selectedLut by remember { mutableStateOf("4K Neural HDR") }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var isSaving by remember { mutableStateOf(false) }
+    var isLoadingVideo by remember { mutableStateOf(false) }
 
     val mappedFilterId = when (selectedLut) {
         "Cyber Neon" -> "style_01"
@@ -882,14 +886,21 @@ fun VideoStudioSection(
         else -> "bright_02"
     }
 
-    val inlineProject = remember(activeUriClip, activeSampleType, trimEndSec, mappedFilterId, playbackSpeed) {
-        val clip = activeUriClip?.copy(speed = playbackSpeed) ?: VideoClipItem(
+    val inlineProject = remember(activeUriClip, activeSampleType, trimStartSec, trimEndSec, mappedFilterId, playbackSpeed) {
+        val rawClipDur = activeUriClip?.rawDurationMs ?: (trimEndSec * 1000L).toLong().coerceAtLeast(3000L)
+        val safeStart = (trimStartSec * 1000L).toLong().coerceIn(0L, (rawClipDur - 500L).coerceAtLeast(0L))
+        val safeEnd = (trimEndSec * 1000L).toLong().coerceIn((safeStart + 500L).coerceAtMost(rawClipDur), rawClipDur)
+        val clip = activeUriClip?.copy(
+            trimStartMs = safeStart,
+            trimEndMs = safeEnd,
+            speed = playbackSpeed
+        ) ?: VideoClipItem(
             id = "inline_clip",
             title = selectedClipTitle,
             sampleType = activeSampleType,
-            rawDurationMs = (trimEndSec * 1000L).toLong().coerceAtLeast(3000L),
-            trimStartMs = 0L,
-            trimEndMs = (trimEndSec * 1000L).toLong().coerceAtLeast(3000L),
+            rawDurationMs = rawClipDur,
+            trimStartMs = safeStart,
+            trimEndMs = safeEnd,
             speed = playbackSpeed
         )
         VideoProjectState(
@@ -899,12 +910,35 @@ fun VideoStudioSection(
         )
     }
 
-    // Playback loop
+    fun syncActiveClipToViewModel() {
+        val current = activeUriClip
+        if (current != null) {
+            val safeStart = (trimStartSec * 1000L).toLong().coerceIn(0L, (current.rawDurationMs - 500L).coerceAtLeast(0L))
+            val safeEnd = (trimEndSec * 1000L).toLong().coerceIn((safeStart + 500L).coerceAtMost(current.rawDurationMs), current.rawDurationMs)
+            viewModel.setPendingVideoClip(
+                current.copy(
+                    trimStartMs = safeStart,
+                    trimEndMs = safeEnd,
+                    speed = playbackSpeed
+                )
+            )
+        } else {
+            viewModel.setPendingVideoClip(null)
+        }
+    }
+
+    val latestInlineProject by rememberUpdatedState(inlineProject)
+    val latestInlinePlayheadSec by rememberUpdatedState(currentPlayheadSec)
+
+    // Wall-clock playback loop
     LaunchedEffect(isPlaying, playbackSpeed, trimStartSec, trimEndSec) {
-        while (isPlaying) {
-            delay(50)
-            val step = 0.05f * playbackSpeed
-            var nextSec = currentPlayheadSec + step
+        var lastRealtime = SystemClock.elapsedRealtime()
+        while (isActive && isPlaying) {
+            delay(45L)
+            val now = SystemClock.elapsedRealtime()
+            val dtSec = ((now - lastRealtime).coerceIn(16L, 250L) / 1000f) * playbackSpeed
+            lastRealtime = now
+            var nextSec = currentPlayheadSec + dtSec
             if (nextSec > trimEndSec) {
                 nextSec = trimStartSec
             }
@@ -912,16 +946,44 @@ fun VideoStudioSection(
         }
     }
 
-    // Real-time preview frame renderer
-    LaunchedEffect(currentPlayheadSec, inlineProject) {
-        val bucketMs = ((currentPlayheadSec * 1000L).toLong() / 120L) * 120L
+    // Non-cancelling real-time frame renderer while playing
+    LaunchedEffect(isPlaying) {
+        if (!isPlaying) return@LaunchedEffect
+        var lastBucketMs = -1L
+        var lastProjRef: VideoProjectState? = null
+        while (isActive && isPlaying) {
+            val proj = latestInlineProject
+            val bucketMs = (((latestInlinePlayheadSec * 1000L).toLong()) / 90L) * 90L
+            if (bucketMs != lastBucketMs || proj !== lastProjRef) {
+                previewFrameBitmap = withContext(Dispatchers.Default) {
+                    VideoStudioEngine.renderFrameAtTimelineMs(
+                        context = context,
+                        project = proj,
+                        timelineMs = bucketMs,
+                        targetW = 480,
+                        targetH = 270,
+                        exactVideoFrames = false
+                    )
+                }
+                lastBucketMs = bucketMs
+                lastProjRef = proj
+            }
+            delay(25L)
+        }
+    }
+
+    // Exact frame renderer when paused or scrubbing
+    LaunchedEffect(currentPlayheadSec, inlineProject, isPlaying) {
+        if (isPlaying) return@LaunchedEffect
+        val bucketMs = ((currentPlayheadSec * 1000L).toLong() / 40L) * 40L
         previewFrameBitmap = withContext(Dispatchers.Default) {
             VideoStudioEngine.renderFrameAtTimelineMs(
                 context = context,
                 project = inlineProject,
                 timelineMs = bucketMs,
                 targetW = 480,
-                targetH = 270
+                targetH = 270,
+                exactVideoFrames = true
             )
         }
     }
@@ -932,15 +994,23 @@ fun VideoStudioSection(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
-                val loaded = VideoStudioEngine.loadClipFromVideoUri(context, uri)
-                if (loaded != null) {
-                    activeUriClip = loaded
-                    selectedClipTitle = loaded.title
-                    totalDurationSec = (loaded.rawDurationMs / 1000f).coerceAtLeast(2f)
-                    trimStartSec = 0f
-                    trimEndSec = totalDurationSec
-                    currentPlayheadSec = 0f
-                    Toast.makeText(context, "Loaded real video: ${loaded.title}", Toast.LENGTH_SHORT).show()
+                isLoadingVideo = true
+                try {
+                    val loaded = VideoStudioEngine.loadClipFromVideoUri(context, uri)
+                    if (loaded != null) {
+                        activeUriClip = loaded
+                        selectedClipTitle = loaded.title
+                        totalDurationSec = (loaded.rawDurationMs / 1000f).coerceAtLeast(2f)
+                        trimStartSec = 0f
+                        trimEndSec = totalDurationSec
+                        currentPlayheadSec = 0f
+                        viewModel.setPendingVideoClip(loaded)
+                        Toast.makeText(context, "Loaded real video: ${loaded.title}", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Could not decode this video. Try an MP4 video.", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    isLoadingVideo = false
                 }
             }
         }
@@ -1015,7 +1085,10 @@ fun VideoStudioSection(
 
                 // Fullscreen Video Studio Launcher Button
                 Button(
-                    onClick = { viewModel.toggleVideoEditorDialog(true) },
+                    onClick = {
+                        syncActiveClipToViewModel()
+                        viewModel.toggleVideoEditorDialog(true)
+                    },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF2E240F),
@@ -1141,8 +1214,12 @@ fun VideoStudioSection(
                                 .background(Color(0xFF2B0F14))
                                 .clickable {
                                     activeUriClip = null
+                                    viewModel.setPendingVideoClip(null)
                                     activeSampleType = "Welcome3D"
                                     selectedClipTitle = "WELCOME TO 03"
+                                    totalDurationSec = 15.0f
+                                    trimStartSec = 0f
+                                    trimEndSec = 15.0f
                                     currentPlayheadSec = 0f
                                     Toast.makeText(context, "Video deleted from timeline", Toast.LENGTH_SHORT).show()
                                 }
@@ -1181,7 +1258,10 @@ fun VideoStudioSection(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (isDeleteTool) Color(0xFF240F14) else Color(0xFF16130B))
                                 .border(1.dp, if (isDeleteTool) Color(0xFF7F1D1D) else Color(0xFF3A2D12), RoundedCornerShape(10.dp))
-                                .clickable { viewModel.openVideoEditorWithTool(vTool) }
+                                .clickable {
+                                    syncActiveClipToViewModel()
+                                    viewModel.openVideoEditorWithTool(vTool)
+                                }
                                 .padding(horizontal = 10.dp, vertical = 7.dp)
                         ) {
                             Icon(
@@ -1220,6 +1300,30 @@ fun VideoStudioSection(
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
                         )
+                    }
+
+                    if (isLoadingVideo || isSaving) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.65f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFFFBBF24),
+                                    modifier = Modifier.size(28.dp),
+                                    strokeWidth = 2.5.dp
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = if (isLoadingVideo) "Loading Gallery Video..." else "Encoding Real MP4...",
+                                    color = Color(0xFFFBBF24),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
 
                     // Top Left Video Info HUD
@@ -1581,7 +1685,10 @@ fun VideoStudioSection(
                                     Text("Copy Script", fontSize = 11.sp)
                                 }
                                 Button(
-                                    onClick = { viewModel.toggleVideoEditorDialog(true) },
+                                    onClick = {
+                                        syncActiveClipToViewModel()
+                                        viewModel.toggleVideoEditorDialog(true)
+                                    },
                                     modifier = Modifier.weight(1f),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFBBF24), contentColor = Color.Black)
                                 ) {

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.LockClock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,9 +42,10 @@ fun DailyQuotaCompactStrip(
     onUpgradeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val isFreeUnlimited = status.isUnlimitedFree || status.dailyLimit == Int.MAX_VALUE
     val exhausted = status.isExhausted
     val accent = when {
-        status.isFounderUnlimited -> CyberGreen
+        status.isFounderUnlimited || isFreeUnlimited -> CyberGreen
         exhausted -> CyberRed
         status.remainingToday <= 2 -> CyberAmber
         else -> CyberCyan
@@ -75,12 +77,11 @@ fun DailyQuotaCompactStrip(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Column {
-                    val label = if (status.isFounderUnlimited) {
-                        "Founder Admin • ${status.bucket.shortLabel}"
-                    } else if (exhausted) {
-                        "Daily Limit Full (${status.usedToday}/${status.dailyLimit}) • Resets Midnight"
-                    } else {
-                        "${tier.title}: ${status.remainingToday}/${status.dailyLimit} ${status.bucket.shortLabel} left today"
+                    val label = when {
+                        status.isFounderUnlimited -> "Founder Admin • ${status.bucket.shortLabel}"
+                        isFreeUnlimited -> "FREE UNLIMITED • ${status.bucket.shortLabel} (Fast Mode)"
+                        exhausted -> "Daily Limit Full (${status.usedToday}/${status.dailyLimit}) • Resets Midnight"
+                        else -> "${tier.title}: ${status.remainingToday}/${status.dailyLimit} ${status.bucket.shortLabel} left today"
                     }
                     Text(
                         text = label,
@@ -91,9 +92,10 @@ fun DailyQuotaCompactStrip(
                 }
             }
 
-            if (onUpgradeClick != null && !status.isFounderUnlimited && tier.rank < SubscriptionTier.LIFETIME_VIP.rank) {
+            if (onUpgradeClick != null && !status.isFounderUnlimited && !isFreeUnlimited && tier.rank < SubscriptionTier.LIFETIME_VIP.rank) {
                 Box(
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(6.dp))
                         .background(if (exhausted) Color(0xFFD97706) else Color(0xFF10314E))
                         .clickable { onUpgradeClick() }

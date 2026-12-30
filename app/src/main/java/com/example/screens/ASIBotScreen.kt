@@ -509,14 +509,27 @@ private fun ChatBubbleRow(msg: ChatMessage) {
                     .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
                     .background(Color(0xFF081829))
                     .border(1.dp, Color(0xFF133252), RoundedCornerShape(topStart = 4.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 16.dp))
-                    .padding(12.dp)
+                    .padding(start = 12.dp, top = 12.dp, end = 6.dp, bottom = 4.dp)
             ) {
-                Text(
-                    text = msg.text,
-                    color = Color(0xFFE2E8F0),
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp
-                )
+                Column {
+                    Text(
+                        text = msg.text,
+                        color = Color(0xFFE2E8F0),
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
+                        modifier = Modifier.padding(end = 6.dp)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        com.example.components.ReportAiContentButton(
+                            sourceScreen = "03 ASI Chat",
+                            contentExcerpt = msg.text,
+                            compactIconOnly = true
+                        )
+                    }
+                }
             }
         }
     }
